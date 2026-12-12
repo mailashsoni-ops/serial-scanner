@@ -1,96 +1,83 @@
-# 📷 Serial Scanner — Free Online Barcode & QR Code Scanner (No App Needed)
+<div align="center">
 
-**Scan barcodes and QR codes with your phone or laptop camera — right in the browser. No download, no sign-up, no install.**
+# 📷 Auto Serial Scanner
 
-Serial Scanner is a free, open-source web app that turns your camera into a fast barcode scanner. Pick a scan type, point at a code, and it is saved to a list instantly. Copy the list or download it as a CSV file when you're done.
+**The fastest, most private way to scan barcodes, QR codes, and serial numbers right from your browser.** 
+No apps to install. No backend. No sign-ups. 100% Free & Open Source.
 
-👉 **Try it now:** `https://<your-username>.github.io/serial-scanner/`
+[![Live Demo](https://img.shields.io/badge/🚀_Live_Demo-Try_it_Now-success?style=for-the-badge)](https://mailashsoni-ops.github.io/serial-scanner/)
+[![GitHub Pages](https://img.shields.io/badge/Hosted_on-GitHub_Pages-2563eb?style=for-the-badge&logo=github)](https://mailashsoni-ops.github.io/serial-scanner/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
+[![Made with Vanilla JS](https://img.shields.io/badge/Made_with-Vanilla_JS-f7df1e?style=for-the-badge&logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
 
----
-
-## 🤔 What is this?
-
-Have you ever needed to **collect serial numbers, product barcodes, or QR codes** and there was no scanner around?
-
-This is a tiny website that solves exactly that:
-
-- Open it on your phone or laptop
-- Allow camera access
-- Point the camera at any barcode or QR code
-- The code is **saved to a list automatically**
-
-No app to install. No account to create. No data sent to any server. It works on any modern browser.
+</div>
 
 ---
 
-## ✨ Main Features
+## 🎯 What is this?
 
-| Feature | What it means for you |
-|---|---|
-| 📸 **Live camera scanning** | Point at a code — it catches it on its own. Nothing to tap. |
-| 🎯 **Pick your scan type** | QR code, barcode, EAN, UPC, Data Matrix, Code 128… choose one or leave it on **All types**. |
-| ⚡ **Instant feedback** | A small green chip appears for 0.5 seconds — no popup blocking your next scan. |
-| 🚫 **No duplicates** | If you scan the same code twice, it is flagged with a yellow chip and **not** added again. |
-| 💾 **Saves your list** | Close the page and reopen — your scanned items are still there. |
-| 📋 **Copy all codes** | One tap copies the whole list as text. |
-| ⬇️ **Download as CSV** | Get a spreadsheet-ready file that opens in Excel, Google Sheets, or Numbers. |
-| 🔦 **Flashlight button** | Turn on the phone torch for scanning in dim light. |
-| 🖼️ **Scan from a photo** | Already have a picture of a barcode? Upload it instead of using the camera. |
-| 🌙 **Dark mode** | Follows your phone's light/dark setting automatically. |
+**Auto Serial Scanner** is a lightweight, mobile-first web application designed for rapid inventory, serial number collection, and barcode scanning. 
+
+Unlike other scanner apps that require you to press a button for every single scan, this app is **fully hands-free**. Just point your camera, and it auto-catches the code. It gives you a brief 0.5-second visual confirmation without blocking your screen with popups, so you can keep moving to the next item instantly.
 
 ---
 
-## 🎯 Supported Barcode & QR Types
+## ✨ Key Features
 
-Choose a specific type from the dropdown for **faster, more accurate scanning** — or leave it on **All types (auto)** to scan anything.
-
-**1D Barcodes (straight lines)**
-- Code 128
-- Code 39
-- Code 93
-- EAN-13
-- EAN-8
-- UPC-A
-- UPC-E
-- ITF
-
-**2D Codes (squares)**
-- QR Code
-- Data Matrix
-- Aztec
-- PDF417
+- ⚡ **True Auto-Scan:** Point, catch, next. No buttons to tap for each scan.
+- 🚫 **Zero-Popup UI:** A subtle 0.5-second in-camera chip confirms the scan without interrupting your flow.
+- 🎯 **Smart Duplicate Handling:** Choose to Block duplicates, Count quantity (e.g., ×5), or Allow separate rows.
+- 📊 **Excel-Safe CSV Export:** Long serials, IMEIs, and leading zeros (like `007`) are preserved perfectly in Excel.
+- 📦 **Batch Photo Scanning:** Already have photos of barcodes? Drop them into the browser to scan them all at once.
+- 📱 **Mobile-First Design:** Includes native features like Screen Wake Lock (screen stays on), Flashlight/Torch control, and Vibration feedback.
+- 🔒 **100% Private:** Everything runs in your browser. Your scanned data is stored in `localStorage` and never leaves your device.
+- 🌙 **Dark Mode:** Automatically adapts to your system preferences.
 
 ---
 
-## 🚀 How to Use (3 steps)
+## 📸 Supported Barcode & QR Formats
 
-1. **Open the app** in your browser (Chrome, Safari, Edge, Firefox).
-2. **Pick a scan type** from the dropdown — the camera opens by itself.
-3. **Point the camera at a code.** It is added to the list instantly. Keep going for the next one.
+You can leave the scanner on **Auto (all types)** or select a specific format in the settings for faster and more accurate scanning.
 
-When you're done:
-- Tap **📋 Copy** to copy everything as text
-- Tap **⬇️ CSV** to download a spreadsheet file
-
-That's it. No login, no setup.
+| Category | Supported Formats |
+| :--- | :--- |
+| **1D Barcodes** | Code 128, Code 39, Code 93, Codabar, ITF, EAN-13, EAN-8, UPC-A, UPC-E |
+| **2D Codes** | QR Code, Data Matrix, PDF417, Aztec, MaxiCode |
 
 ---
 
-## 💻 Run It Yourself (Optional)
+## 🚀 How to Use (For Everyone)
 
-Most people just use the live demo. But if you want to host your own copy, it takes about 2 minutes.
+1. **Open the App:** Go to the [Live Demo](https://mailashsoni-ops.github.io/serial-scanner/) on your phone or laptop.
+2. **Allow Camera:** Tap **"Start Camera"** and grant permission.
+3. **Scan:** Point your camera at a barcode. It will beep, vibrate, and add the code to your list automatically.
+4. **Export:** Tap **"Copy All"**, **"CSV"**, or use the native **"Share"** button when you are done.
 
-### Option 1 — Use the live GitHub Pages version
-Just open the link above. Done.
+*(Note: You can also use a physical USB barcode scanner or type codes manually using the input box).*
 
-### Option 2 — Run it on your computer
+---
+
+## 🛠️ Tech Stack & Architecture
+
+This project is intentionally built to be **zero-dependency** and requires **no build step**. It is a single `index.html` file.
+
+- **Frontend:** HTML5, CSS3 (Flexbox/Grid), Vanilla JavaScript
+- **Scanning Engine:** [html5-qrcode](https://github.com/mebjas/html5-qrcode) (via CDN)
+- **Storage:** Browser `localStorage` (persists even if you close the browser)
+- **Hosting:** GitHub Pages
+
+---
+
+## 💻 Run Locally (For Developers)
+
+Because camera access requires a secure context, you cannot just double-click `index.html`. You must serve it over `localhost` or `HTTPS`.
 
 ```bash
-# 1. Download the repo
-git clone https://github.com/<your-username>/serial-scanner.git
+# Clone the repository
+git clone https://github.com/mailashsoni-ops/serial-scanner.git
 cd serial-scanner
 
-# 2. Start a local web server (camera needs this)
+# Serve locally (using Node.js or Python)
 npx serve .
 # OR
 python3 -m http.server 8000
