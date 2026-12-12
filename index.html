@@ -6,7 +6,10 @@
 <meta name="theme-color" content="#2563eb">
 <title>Auto Serial Scanner</title>
 
+<!-- Live camera engine -->
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<!-- C++ WebAssembly engine for fast, accurate rotated & multi-barcode photo decoding -->
+<script src="https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/iife/reader/index.min.js"></script>
 
 <style>
   :root {
@@ -26,6 +29,7 @@
     --warn: #d97706;
     --warn-soft: #fff7ed;
     --highlight: #bbf7d0;
+    --focus-ring: #2563eb;
     --radius: 16px;
     --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
   }
@@ -56,6 +60,10 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  body.modal-open {
+    overflow: hidden;
+  }
+
   button, select, input {
     font: inherit;
     color: inherit;
@@ -63,6 +71,15 @@
 
   button, select {
     -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Accessible visible focus rings */
+  button:focus-visible,
+  select:focus-visible,
+  input:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2.5px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   .app {
@@ -99,7 +116,7 @@
   .subtitle {
     margin-top: 2px;
     color: var(--muted);
-    font-size: 0.75rem;
+    font-size: 0.74rem;
   }
 
   .counter {
@@ -113,11 +130,11 @@
     white-space: nowrap;
   }
 
-  /* Camera stage */
+  /* Camera stage (full-frame edge-to-edge) */
   .camera {
     position: relative;
     aspect-ratio: 4 / 3;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
     overflow: hidden;
     border-radius: var(--radius);
     outline: 4px solid transparent;
@@ -133,6 +150,10 @@
 
   .camera.scan-duplicate {
     outline-color: #f59e0b;
+  }
+
+  .camera.scan-error {
+    outline-color: #ef4444;
   }
 
   .camera.paused #reader video {
@@ -153,8 +174,56 @@
     transition: filter 0.15s ease;
   }
 
+  /* Guarantee no shaded box overlay is ever rendered */
   #reader #qr-shaded-region {
-    border-color: rgba(11, 18, 32, 0.55) !important;
+    display: none !important;
+  }
+
+  /* Subtle full-frame animated scan line */
+  .scan-line-wrap {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .scan-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(56, 189, 248, 0.35) 14%,
+      #38bdf8 50%,
+      rgba(56, 189, 248, 0.35) 86%,
+      transparent 100%
+    );
+    box-shadow: 0 0 12px 2px rgba(56, 189, 248, 0.55);
+    animation: scan-sweep 2.4s ease-in-out infinite;
+    will-change: top, opacity;
+  }
+
+  @keyframes scan-sweep {
+    0%   { top: 7%;  opacity: 0.3; }
+    12%  { opacity: 0.9; }
+    50%  { top: 91%; opacity: 0.9; }
+    88%  { opacity: 0.9; }
+    100% { top: 7%;  opacity: 0.3; }
+  }
+
+  .camera.paused .scan-line-wrap {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .scan-line {
+      animation: none;
+      top: 50%;
+      opacity: 0.55;
+    }
   }
 
   .paused-badge {
@@ -200,14 +269,16 @@
   .camera-button {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 5px;
-    min-height: 36px;
-    padding: 6px 11px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 12px;
     border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: 10px;
+    border-radius: 11px;
     background: rgba(15, 23, 42, 0.72);
     color: #fff;
-    font-size: 0.75rem;
+    font-size: 0.78rem;
     font-weight: 650;
     cursor: pointer;
     backdrop-filter: blur(8px);
@@ -233,25 +304,27 @@
   /* Zoom bar */
   .zoom-bar {
     position: absolute;
-    left: 12px;
-    right: 12px;
+    left: 10px;
+    right: 10px;
     bottom: 10px;
     z-index: 6;
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 6px 10px;
-    border-radius: 10px;
-    background: rgba(15, 23, 42, 0.72);
+    min-height: 44px;
+    padding: 6px 12px;
+    border-radius: 11px;
+    background: rgba(15, 23, 42, 0.74);
     border: 1px solid rgba(255, 255, 255, 0.18);
     color: #fff;
-    font-size: 0.72rem;
+    font-size: 0.75rem;
     font-weight: 700;
     backdrop-filter: blur(8px);
   }
 
   .zoom-bar input[type="range"] {
     flex: 1;
+    height: 30px;
     accent-color: #38bdf8;
     cursor: pointer;
   }
@@ -267,7 +340,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 9px 12px;
+    padding: 6px 10px 6px 12px;
     border-radius: 12px;
     background: rgba(22, 163, 74, 0.94);
     color: #fff;
@@ -278,7 +351,7 @@
   }
 
   .camera.has-zoom .scan-toast {
-    bottom: 52px;
+    bottom: 62px;
   }
 
   .scan-toast.duplicate {
@@ -293,23 +366,70 @@
 
   .toast-undo {
     flex: 0 0 auto;
-    padding: 4px 9px;
+    min-height: 36px;
+    min-width: 56px;
+    padding: 6px 11px;
     border: 1px solid rgba(255, 255, 255, 0.45);
-    border-radius: 7px;
+    border-radius: 8px;
     background: rgba(255, 255, 255, 0.18);
     color: #fff;
-    font-size: 0.72rem;
+    font-size: 0.74rem;
     font-weight: 750;
     cursor: pointer;
   }
 
+  /* Live Detected Format Hint under camera */
+  .detected-hint {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    margin: 0 auto 8px;
+    width: fit-content;
+    max-width: 100%;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--success-soft);
+    color: var(--success);
+    border: 1px solid rgba(22, 163, 74, 0.28);
+    font-size: 0.76rem;
+    font-weight: 650;
+    animation: hint-pop 0.22s ease-out;
+  }
+
+  .detected-hint.duplicate {
+    background: var(--warn-soft);
+    color: var(--warn);
+    border-color: rgba(217, 119, 6, 0.3);
+  }
+
+  .detected-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+    flex: 0 0 8px;
+  }
+
+  @keyframes hint-pop {
+    0%   { opacity: 0; transform: scale(0.94); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+
   /* Status bar */
+  .status-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 10px;
+  }
+
   .status {
     min-height: 20px;
-    margin-bottom: 10px;
     color: var(--muted);
     text-align: center;
-    font-size: 0.79rem;
+    font-size: 0.8rem;
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
@@ -319,9 +439,131 @@
     font-weight: 650;
   }
 
+  .status-shake {
+    animation: status-shake 0.32s ease;
+  }
+
+  @keyframes status-shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-5px); }
+    50% { transform: translateX(5px); }
+    75% { transform: translateX(-3px); }
+  }
+
+  .status-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .status-action-btn {
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--primary);
+    border-radius: 999px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-size: 0.78rem;
+    font-weight: 750;
+    cursor: pointer;
+  }
+
+  .status-action-btn.primary-pill {
+    background: var(--primary);
+    color: #fff;
+  }
+
+  /* Multi-Barcode Photo Picker Card */
+  .picker-card {
+    margin-bottom: 11px;
+    border: 1px solid var(--primary);
+    border-radius: var(--radius);
+    background: var(--card);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+
+  .picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-size: 0.8rem;
+    font-weight: 800;
+  }
+
+  .picker-header-actions {
+    display: flex;
+    gap: 6px;
+  }
+
+  .picker-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--primary);
+    color: #fff;
+    font-size: 0.76rem;
+    font-weight: 750;
+    cursor: pointer;
+  }
+
+  .picker-btn:disabled {
+    opacity: 0.65;
+    cursor: default;
+  }
+
+  .picker-btn.ghost {
+    background: rgba(37, 99, 235, 0.14);
+    color: var(--primary);
+  }
+
+  .picker-list {
+    display: grid;
+  }
+
+  .picker-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 13px;
+    border-top: 1px solid var(--line);
+  }
+
+  .picker-code-wrap {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .picker-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.88rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .picker-fmt {
+    display: inline-block;
+    margin-top: 3px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--bg);
+    color: var(--muted);
+    font-size: 0.69rem;
+    font-weight: 750;
+  }
+
   /* Buttons */
   .btn {
     min-height: 46px;
+    min-width: 44px;
     padding: 11px 14px;
     border: 0;
     border-radius: 13px;
@@ -348,6 +590,10 @@
     background: var(--primary);
     color: #fff;
     box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--primary-dark);
   }
 
   .btn-primary:active {
@@ -405,7 +651,6 @@
     padding: 10px 12px;
     border: 1px solid var(--line);
     border-radius: 12px;
-    outline: none;
     background: var(--card);
     color: var(--text);
     font-size: 0.88rem;
@@ -413,16 +658,17 @@
 
   .text-input:focus {
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    outline: none;
   }
 
   .manual-form .btn {
     flex: 0 0 auto;
     min-height: 44px;
-    padding: 0 16px;
+    padding: 0 18px;
   }
 
-  /* Always Visible Options Card */
+  /* Collapsible Accordion Options Card */
   .options-card {
     margin-bottom: 11px;
     border: 1px solid var(--line);
@@ -432,16 +678,22 @@
     overflow: hidden;
   }
 
-  /* Adjusted to flex layout for horizontal title & summary */
   .options-header {
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--line);
+    width: 100%;
+    min-height: 48px;
+    padding: 11px 14px;
+    border: 0;
     background: var(--card-soft);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    flex-wrap: wrap;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .options-card.expanded .options-header {
+    border-bottom: 1px solid var(--line);
   }
 
   .options-title {
@@ -456,12 +708,30 @@
     font-weight: 600;
     margin-left: auto;
     text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .options-chevron {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    color: var(--muted);
+    font-size: 0.9rem;
+    transition: transform 0.2s ease;
+  }
+
+  .options-card.expanded .options-chevron {
+    transform: rotate(180deg);
   }
 
   .options-body {
     padding: 14px;
     display: grid;
-    gap: 12px;
+    gap: 13px;
   }
 
   .field-grid {
@@ -480,13 +750,53 @@
     text-transform: uppercase;
   }
 
+  .field-help {
+    margin-top: 5px;
+    color: var(--muted);
+    font-size: 0.72rem;
+    line-height: 1.35;
+  }
+
+  .format-select-row {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .format-select-row select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .btn-guide-trigger {
+    flex: 0 0 auto;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--primary);
+    border-radius: 10px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-size: 0.78rem;
+    font-weight: 750;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.08s;
+  }
+
+  .btn-guide-trigger:active {
+    transform: scale(0.97);
+  }
+
   select {
     width: 100%;
-    min-height: 42px;
-    padding: 8px 10px;
+    min-height: 44px;
+    padding: 9px 10px;
     border: 1px solid var(--line);
     border-radius: 10px;
-    outline: none;
     background: var(--card-soft);
     color: var(--text);
     font-size: 0.85rem;
@@ -496,29 +806,31 @@
 
   select:focus {
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    outline: none;
   }
 
   .toggle-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px 18px;
+    gap: 4px 16px;
     padding-top: 2px;
   }
 
   .check-label {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
+    min-height: 44px;
     color: var(--text);
-    font-size: 0.8rem;
+    font-size: 0.82rem;
     font-weight: 600;
     cursor: pointer;
   }
 
   .check-label input {
-    width: 17px;
-    height: 17px;
+    width: 18px;
+    height: 18px;
     margin: 0;
     accent-color: var(--primary);
   }
@@ -526,7 +838,7 @@
   /* Restore Banner */
   .restore-banner {
     margin-bottom: 11px;
-    padding: 10px 13px;
+    padding: 8px 12px;
     border-radius: 12px;
     background: var(--warn-soft);
     border: 1px solid #fdba74;
@@ -540,12 +852,13 @@
   }
 
   .restore-btn {
-    padding: 6px 11px;
+    min-height: 44px;
+    padding: 8px 13px;
     border: 0;
-    border-radius: 8px;
+    border-radius: 9px;
     background: #ea580c;
     color: #fff;
-    font-size: 0.75rem;
+    font-size: 0.76rem;
     font-weight: 750;
     cursor: pointer;
   }
@@ -564,7 +877,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 11px 14px;
+    padding: 8px 12px 8px 14px;
     border-bottom: 1px solid var(--line);
   }
 
@@ -583,14 +896,19 @@
   }
 
   .chip-btn {
-    min-height: 32px;
-    padding: 5px 10px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 12px;
     border: 1px solid var(--line);
-    border-radius: 9px;
+    border-radius: 10px;
     background: var(--card-soft);
     color: var(--text);
-    font-size: 0.74rem;
+    font-size: 0.76rem;
     font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
     cursor: pointer;
   }
 
@@ -607,10 +925,10 @@
   }
 
   .search-wrap input {
-    min-height: 36px;
-    padding: 7px 10px;
-    font-size: 0.82rem;
-    border-radius: 9px;
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 0.84rem;
+    border-radius: 10px;
   }
 
   .list {
@@ -624,7 +942,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 11px 13px;
+    padding: 10px 12px;
     border-bottom: 1px solid var(--line);
   }
 
@@ -648,15 +966,15 @@
   }
 
   .item-number {
-    width: 26px;
-    height: 26px;
-    flex: 0 0 26px;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
     display: grid;
     place-items: center;
     border-radius: 8px;
     background: var(--bg);
     color: var(--muted);
-    font-size: 0.7rem;
+    font-size: 0.72rem;
     font-weight: 800;
   }
 
@@ -675,6 +993,7 @@
     overflow-wrap: anywhere;
     cursor: pointer;
     border-radius: 5px;
+    padding: 2px 0;
   }
 
   .item-code:hover {
@@ -688,11 +1007,11 @@
     gap: 6px;
     margin-top: 3px;
     color: var(--muted);
-    font-size: 0.69rem;
+    font-size: 0.7rem;
   }
 
   .format-pill {
-    padding: 1px 6px;
+    padding: 2px 6px;
     border-radius: 5px;
     background: var(--bg);
     color: var(--muted);
@@ -712,55 +1031,407 @@
   .item-actions {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     flex: 0 0 auto;
   }
 
   .icon-btn {
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
     border: 0;
-    border-radius: 9px;
+    border-radius: 11px;
     display: grid;
     place-items: center;
     background: var(--bg);
     color: var(--muted);
-    font-size: 0.9rem;
+    font-size: 1rem;
     cursor: pointer;
   }
 
   .icon-btn.danger {
     background: var(--danger-soft);
     color: var(--danger);
-    font-size: 1.1rem;
+    font-size: 1.2rem;
   }
 
+  /* Enhanced Empty State */
   .empty-list {
-    padding: 30px 20px;
+    padding: 24px 18px 22px;
     color: var(--muted);
     text-align: center;
     font-size: 0.83rem;
-    line-height: 1.6;
+    line-height: 1.5;
   }
 
-  .empty-list strong {
+  .empty-illustration {
+    width: 68px;
+    height: 68px;
+    margin: 0 auto 12px;
+    border-radius: 18px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    display: grid;
+    place-items: center;
+  }
+
+  .empty-list strong.empty-heading {
     display: block;
     color: var(--text);
-    margin-bottom: 3px;
+    font-size: 0.94rem;
+    margin-bottom: 4px;
   }
 
-  /* Export Bar */
+  .empty-tips {
+    list-style: none;
+    margin: 14px auto 0;
+    padding: 0;
+    max-width: 380px;
+    display: grid;
+    gap: 8px;
+    text-align: left;
+  }
+
+  .empty-tips li {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--card-soft);
+    border: 1px solid var(--line);
+    font-size: 0.77rem;
+    line-height: 1.4;
+    color: var(--muted);
+  }
+
+  .empty-tips li b {
+    color: var(--text);
+  }
+
+  .tip-icon {
+    flex: 0 0 auto;
+    font-size: 0.92rem;
+    line-height: 1.3;
+  }
+
+  /* Export Action Bar */
+  .export-bar {
+    margin-top: 11px;
+  }
+
   .export-row {
     display: grid;
-    grid-template-columns: 1.25fr 1fr auto;
+    grid-template-columns: 1.25fr 1fr 1fr;
     gap: 8px;
-    margin-top: 11px;
   }
 
   .export-row .btn {
     min-width: 0;
     padding-left: 10px;
     padding-right: 10px;
+    font-size: 0.84rem;
+  }
+
+  /* Crop & Rotate Modal */
+  .crop-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    background: rgba(15, 23, 42, 0.82);
+    backdrop-filter: blur(4px);
+  }
+
+  .crop-dialog {
+    width: 100%;
+    max-width: 520px;
+    max-height: 92dvh;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--radius);
+    background: var(--card);
+    border: 1px solid var(--line);
+    overflow: hidden;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+  }
+
+  .crop-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px 8px 14px;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.88rem;
+    font-weight: 750;
+  }
+
+  .crop-hint {
+    padding: 8px 14px;
+    background: var(--card-soft);
+    color: var(--muted);
+    font-size: 0.76rem;
+    text-align: center;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .crop-viewport {
+    padding: 12px;
+    background: #0b1220;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+    min-height: 220px;
+  }
+
+  .crop-stage {
+    position: relative;
+    display: inline-block;
+    line-height: 0;
+    touch-action: none;
+    user-select: none;
+    cursor: crosshair;
+  }
+
+  .crop-stage canvas {
+    display: block;
+    max-width: 100%;
+    max-height: 52dvh;
+    width: auto;
+    height: auto;
+    border-radius: 6px;
+  }
+
+  .crop-box {
+    position: absolute;
+    border: 2px solid #22c55e;
+    background: rgba(34, 197, 94, 0.14);
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+  }
+
+  .crop-footer {
+    display: flex;
+    gap: 8px;
+    padding: 12px 14px;
+    border-top: 1px solid var(--line);
+  }
+
+  .crop-footer .btn {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 0.82rem;
+  }
+
+  .crop-footer .btn-primary {
+    flex: 1;
+  }
+
+  /* Full-Screen Barcode Type Guide Modal */
+  .guide-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  .guide-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--card);
+    border-bottom: 1px solid var(--line);
+    padding: 12px 14px;
+    padding-top: calc(12px + env(safe-area-inset-top));
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+  }
+
+  .guide-topbar-inner {
+    width: 100%;
+    max-width: 680px;
+    margin: 0 auto;
+    display: grid;
+    gap: 10px;
+  }
+
+  .guide-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .guide-title-wrap h2 {
+    margin: 0;
+    font-size: 1.08rem;
+    letter-spacing: -0.015em;
+  }
+
+  .guide-title-wrap p {
+    margin: 2px 0 0;
+    color: var(--muted);
+    font-size: 0.76rem;
+  }
+
+  .guide-search {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 13px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card-soft);
+    color: var(--text);
+    font-size: 0.9rem;
+  }
+
+  .guide-search:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    outline: none;
+  }
+
+  .guide-content {
+    flex: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px;
+    padding-bottom: calc(28px + env(safe-area-inset-bottom));
+  }
+
+  .guide-grid {
+    width: 100%;
+    max-width: 680px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 11px;
+  }
+
+  @media (min-width: 640px) {
+    .guide-grid {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .guide-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    background: var(--card);
+    box-shadow: var(--shadow);
+  }
+
+  .guide-card.is-selected {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+  }
+
+  .guide-card-top {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .guide-pattern {
+    width: 72px;
+    height: 48px;
+    flex: 0 0 72px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1px solid var(--line);
+    color: #0f172a;
+    padding: 4px;
+  }
+
+  .guide-card-meta {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .guide-card-name {
+    font-size: 0.96rem;
+    font-weight: 800;
+    line-height: 1.25;
+  }
+
+  .guide-badge {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-size: 0.68rem;
+    font-weight: 750;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+
+  .guide-desc {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--text);
+    line-height: 1.45;
+  }
+
+  .guide-uses {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .guide-use-tag {
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--card-soft);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+  }
+
+  .guide-use-btn {
+    margin-top: auto;
+    width: 100%;
+    min-height: 44px;
+    padding: 9px 14px;
+    border-radius: 11px;
+    border: 1px solid var(--primary);
+    background: var(--primary);
+    color: #fff;
+    font-size: 0.84rem;
+    font-weight: 750;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.08s;
+  }
+
+  .guide-use-btn:active {
+    transform: scale(0.98);
+  }
+
+  .guide-use-btn.selected-btn {
+    background: var(--success-soft);
+    border-color: var(--success);
+    color: var(--success);
+  }
+
+  .guide-empty {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 36px 16px;
+    color: var(--muted);
+    font-size: 0.88rem;
   }
 
   /* Drag-and-drop overlay */
@@ -790,25 +1461,47 @@
     pointer-events: none;
   }
 
-  @media (max-width: 400px) {
+  /* Sticky bottom action bar on narrow screens */
+  @media (max-width: 640px) {
+    body {
+      padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    }
+
+    .export-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 90;
+      margin-top: 0;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      background: rgba(255, 255, 255, 0.94);
+      border-top: 1px solid var(--line);
+      box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.09);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .export-row {
+      max-width: 560px;
+      margin: 0 auto;
+    }
+  }
+
+  @media (max-width: 420px) {
     body {
       padding: 11px;
+      padding-bottom: calc(84px + env(safe-area-inset-bottom));
     }
 
     .field-grid {
       grid-template-columns: 1fr;
     }
 
-    .subtitle {
-      display: none;
-    }
-
-    .export-row {
-      grid-template-columns: 1fr 1fr;
-    }
-
-    .export-row #share-btn {
-      grid-column: 1 / -1;
+    .export-row .btn {
+      font-size: 0.8rem;
+      padding-left: 8px;
+      padding-right: 8px;
     }
   }
 
@@ -825,14 +1518,34 @@
       --success-soft: #143626;
       --warn-soft: #3b2b17;
       --highlight: #164e36;
+      --focus-ring: #60a5fa;
     }
 
-    .counter {
+    .counter,
+    .qty-pill,
+    .picker-header,
+    .picker-btn.ghost,
+    .status-action-btn,
+    .btn-guide-trigger,
+    .guide-badge,
+    .empty-illustration {
       color: #93c5fd;
     }
 
-    .qty-pill {
-      color: #93c5fd;
+    .status-action-btn.primary-pill {
+      color: #fff;
+    }
+
+    .detected-hint {
+      color: #4ade80;
+    }
+
+    .detected-hint.duplicate {
+      color: #fbbf24;
+    }
+
+    .guide-use-btn.selected-btn {
+      color: #4ade80;
     }
 
     .restore-banner {
@@ -843,6 +1556,13 @@
     .btn-light.warning,
     .chip-btn.warning {
       color: #fdba74;
+    }
+  }
+
+  @media (prefers-color-scheme: dark) and (max-width: 640px) {
+    .export-bar {
+      background: rgba(19, 28, 46, 0.94);
+      box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.35);
     }
   }
 </style>
@@ -867,14 +1587,18 @@
     </div>
     <div>
       <h1>Auto Serial Scanner</h1>
-      <div class="subtitle">Fast batch barcode, QR &amp; serial capture</div>
+      <div class="subtitle" id="engine-subtitle">Batch barcode &amp; serial capture • Loading WASM…</div>
     </div>
-    <div class="counter" id="counter">0 items</div>
+    <div class="counter" id="counter" aria-live="polite">0 items</div>
   </header>
 
-  <!-- Camera Viewport (Hidden by default until started) -->
-  <section class="camera" id="camera" hidden>
+  <!-- Camera Viewport (Full-frame edge-to-edge, hidden until started) -->
+  <section class="camera" id="camera" hidden aria-label="Live camera barcode scanner">
     <div id="reader"></div>
+
+    <div class="scan-line-wrap" aria-hidden="true">
+      <div class="scan-line"></div>
+    </div>
 
     <div class="paused-badge" id="paused-badge" hidden>
       <div class="paused-pill">PAUSED</div>
@@ -882,23 +1606,23 @@
 
     <div class="cam-top-controls">
       <div class="cam-group">
-        <button class="camera-button" id="pause-btn" type="button" hidden>
+        <button class="camera-button" id="pause-btn" type="button" hidden aria-label="Pause camera scanning">
           ⏸ Pause
         </button>
       </div>
       <div class="cam-group">
-        <button class="camera-button" id="switch-cam-btn" type="button" hidden title="Switch camera">
+        <button class="camera-button" id="switch-cam-btn" type="button" hidden title="Switch camera" aria-label="Switch camera lens">
           🔄 Flip
         </button>
-        <button class="camera-button" id="torch-btn" type="button" hidden title="Toggle flash">
+        <button class="camera-button" id="torch-btn" type="button" hidden title="Toggle flash" aria-label="Toggle camera flash torch">
           🔦 Torch
         </button>
       </div>
     </div>
 
-    <div class="scan-toast" id="scan-toast" hidden>
+    <div class="scan-toast" id="scan-toast" hidden role="status">
       <span class="scan-toast-text" id="toast-text"></span>
-      <button class="toast-undo" id="toast-undo" type="button">Undo</button>
+      <button class="toast-undo" id="toast-undo" type="button" aria-label="Undo last scanned item">Undo</button>
     </div>
 
     <div class="zoom-bar" id="zoom-bar" hidden>
@@ -908,16 +1632,45 @@
     </div>
   </section>
 
-  <div class="status" id="status" aria-live="polite">
-    Ready. Tap Start Camera, pick a photo, or type a serial below.
+  <!-- Live Detected Format Hint -->
+  <div class="detected-hint" id="detected-hint" hidden aria-live="polite">
+    <span class="detected-dot" aria-hidden="true"></span>
+    <span id="detected-text">Detected: <strong id="detected-format">CODE 128</strong></span>
   </div>
+
+  <!-- Status & Optional Recovery/Crop Triggers -->
+  <div class="status-wrap">
+    <div class="status" id="status" aria-live="polite">
+      Ready. Tap Start Camera, pick a photo, or type a serial below.
+    </div>
+    <div class="status-actions">
+      <button class="status-action-btn primary-pill" id="rescan-auto-btn" type="button" hidden aria-label="Switch to Auto format and rescan last photo batch">
+        🔄 Switch to Auto &amp; Rescan
+      </button>
+      <button class="status-action-btn" id="open-crop-btn" type="button" hidden aria-label="Crop and rotate last uploaded photo">
+        ✂️ Crop &amp; Rotate Last Photo
+      </button>
+    </div>
+  </div>
+
+  <!-- Multi-Barcode Photo Picker (only shown when Auto + >1 codes found) -->
+  <section class="picker-card" id="photo-picker" hidden aria-label="Detected barcodes in photo">
+    <div class="picker-header">
+      <span id="picker-title">Found barcodes in photo</span>
+      <div class="picker-header-actions">
+        <button class="picker-btn" id="picker-add-all" type="button" aria-label="Add all detected barcodes">Add All</button>
+        <button class="picker-btn ghost" id="picker-close" type="button" aria-label="Close barcode picker">Done</button>
+      </div>
+    </div>
+    <div class="picker-list" id="picker-list"></div>
+  </section>
 
   <!-- Primary Action Row -->
   <div class="primary-row">
-    <button class="btn btn-primary btn-main" id="start-btn" type="button">
+    <button class="btn btn-primary btn-main" id="start-btn" type="button" aria-label="Start camera scanner">
       Start Camera
     </button>
-    <button class="btn btn-light btn-photo" id="photo-btn" type="button" title="Scan barcode from photo (supports multiple files)">
+    <button class="btn btn-light btn-photo" id="photo-btn" type="button" title="Scan barcode from photo (supports rotated, angled &amp; multi-barcode photos)" aria-label="Scan barcode from photo">
       🖼️ Photo
     </button>
   </div>
@@ -931,44 +1684,63 @@
       placeholder="Type or use USB scanner, press Enter…"
       aria-label="Manual serial or barcode entry"
     >
-    <button class="btn btn-light" type="submit">Add</button>
+    <button class="btn btn-primary" type="submit" aria-label="Add manual code">Add</button>
   </form>
 
-  <!-- Always Visible Options Card -->
-  <section class="options-card">
-    <div class="options-header">
-      <div class="options-title">⚙️ Scanner Options</div>
-      <div class="options-summary" id="options-summary">Auto • Block dupes • 0.5s</div>
-    </div>
+  <!-- Collapsible Options Accordion -->
+  <section class="options-card" id="options-card">
+    <button
+      class="options-header"
+      id="options-toggle"
+      type="button"
+      aria-expanded="true"
+      aria-controls="options-body"
+      aria-label="Toggle scanner options"
+    >
+      <span class="options-title">⚙️ Scanner Options</span>
+      <span class="options-summary" id="options-summary">Auto • Block dupes • 0.3s</span>
+      <span class="options-chevron" aria-hidden="true">▾</span>
+    </button>
 
-    <div class="options-body">
+    <div class="options-body" id="options-body">
       <div>
         <label class="field-label" for="format-select">Barcode / Code Type</label>
-        <select id="format-select">
-          <option value="auto">Auto — all supported types</option>
-          <optgroup label="Groups">
-            <option value="1d">All 1D barcodes (serials &amp; products)</option>
-            <option value="2d">All 2D codes (QR, Data Matrix, PDF417)</option>
-          </optgroup>
-          <optgroup label="1D Barcodes">
-            <option value="CODE_128">Code 128 — serial numbers</option>
-            <option value="CODE_39">Code 39</option>
-            <option value="CODE_93">Code 93</option>
-            <option value="CODABAR">Codabar</option>
-            <option value="ITF">ITF / Interleaved 2 of 5</option>
-            <option value="EAN_13">EAN-13 — retail</option>
-            <option value="EAN_8">EAN-8</option>
-            <option value="UPC_A">UPC-A</option>
-            <option value="UPC_E">UPC-E</option>
-          </optgroup>
-          <optgroup label="2D Codes">
-            <option value="QR_CODE">QR Code</option>
-            <option value="DATA_MATRIX">Data Matrix</option>
-            <option value="PDF_417">PDF417</option>
-            <option value="AZTEC">Aztec</option>
-            <option value="MAXICODE">MaxiCode</option>
-          </optgroup>
-        </select>
+        <div class="format-select-row">
+          <select id="format-select">
+            <option value="auto">Auto — all supported types</option>
+            <optgroup label="Groups">
+              <option value="1d">All 1D barcodes (serials &amp; products)</option>
+              <option value="2d">All 2D codes (QR, Data Matrix, PDF417)</option>
+            </optgroup>
+            <optgroup label="1D Barcodes">
+              <option value="CODE_128">Code 128 — serial numbers</option>
+              <option value="CODE_39">Code 39</option>
+              <option value="CODE_93">Code 93</option>
+              <option value="CODABAR">Codabar</option>
+              <option value="ITF">ITF / Interleaved 2 of 5</option>
+              <option value="EAN_13">EAN-13 — retail</option>
+              <option value="EAN_8">EAN-8</option>
+              <option value="UPC_A">UPC-A</option>
+              <option value="UPC_E">UPC-E</option>
+            </optgroup>
+            <optgroup label="2D Codes">
+              <option value="QR_CODE">QR Code</option>
+              <option value="DATA_MATRIX">Data Matrix</option>
+              <option value="PDF_417">PDF417</option>
+              <option value="AZTEC">Aztec</option>
+              <option value="MAXICODE">MaxiCode</option>
+            </optgroup>
+          </select>
+          <button
+            class="btn-guide-trigger"
+            id="open-guide-btn"
+            type="button"
+            aria-label="View all supported barcode types"
+            title="Open Barcode Type Guide"
+          >
+            <span aria-hidden="true">ⓘ</span> View all
+          </button>
+        </div>
       </div>
 
       <div class="field-grid">
@@ -984,8 +1756,8 @@
         <div>
           <label class="field-label" for="delay-select">Scan Pause</label>
           <select id="delay-select">
-            <option value="300">0.3s — Turbo</option>
-            <option value="500" selected>0.5s — Fast</option>
+            <option value="300" selected>0.3s — Turbo</option>
+            <option value="500">0.5s — Fast</option>
             <option value="900">0.9s — Balanced</option>
             <option value="1500">1.5s — Careful</option>
           </select>
@@ -994,13 +1766,33 @@
 
       <div class="field-grid">
         <div>
-          <label class="field-label" for="min-len-input">Min Length (0 = any)</label>
-          <input class="text-input" id="min-len-input" type="number" min="0" max="100" value="0" style="min-height:42px; padding:8px 10px;">
+          <label class="field-label" for="min-len-input" title="Ignore any barcode shorter than this character count. Set 0 to allow any length.">Min Length (0 = any)</label>
+          <input
+            class="text-input"
+            id="min-len-input"
+            type="number"
+            min="0"
+            max="100"
+            value="0"
+            aria-describedby="min-len-help"
+            title="Ignore codes shorter than this length (0 disables)"
+            style="padding:8px 10px;"
+          >
+          <div class="field-help" id="min-len-help">Ignores shorter stray reads. Use 0 to accept any length.</div>
         </div>
 
         <div>
-          <label class="field-label" for="prefix-input">Prefix Filter (optional)</label>
-          <input class="text-input" id="prefix-input" type="text" placeholder="e.g. SN or 86" style="min-height:42px; padding:8px 10px;">
+          <label class="field-label" for="prefix-input" title="Only keep codes that begin with this text (case-insensitive).">Prefix Filter (optional)</label>
+          <input
+            class="text-input"
+            id="prefix-input"
+            type="text"
+            placeholder="e.g. SN or 86"
+            aria-describedby="prefix-help"
+            title="Only accept codes starting with these characters"
+            style="padding:8px 10px;"
+          >
+          <div class="field-help" id="prefix-help">Only keeps codes starting with this text (not case-sensitive).</div>
         </div>
       </div>
 
@@ -1027,18 +1819,18 @@
   </section>
 
   <!-- Undo Clear Recovery Banner -->
-  <div class="restore-banner" id="restore-banner" hidden>
+  <div class="restore-banner" id="restore-banner" hidden role="status">
     <span id="restore-text">Cleared items.</span>
-    <button class="restore-btn" id="restore-btn" type="button">Undo Clear</button>
+    <button class="restore-btn" id="restore-btn" type="button" aria-label="Restore cleared items">Undo Clear</button>
   </div>
 
   <!-- Scanned Items List -->
-  <section class="list-card">
+  <section class="list-card" aria-label="Scanned items list">
     <div class="list-header">
       <span class="list-title">Scanned Items</span>
       <div class="list-tools">
-        <button class="chip-btn" id="undo-btn" type="button">↩ Undo</button>
-        <button class="chip-btn" id="clear-btn" type="button">🗑 Clear</button>
+        <button class="chip-btn" id="undo-btn" type="button" aria-label="Undo last action">↩ Undo</button>
+        <button class="chip-btn" id="clear-btn" type="button" aria-label="Clear all scanned items">🗑 Clear</button>
       </div>
     </div>
 
@@ -1055,20 +1847,71 @@
     <div class="list" id="list"></div>
   </section>
 
-  <!-- Export Actions -->
-  <div class="export-row">
-    <button class="btn btn-success" id="copy-btn" type="button">
-      📋 Copy All
-    </button>
-    <button class="btn btn-light" id="csv-btn" type="button">
-      ⬇️ CSV
-    </button>
-    <button class="btn btn-light" id="share-btn" type="button">
-      ↗️ Share
-    </button>
+  <!-- Export Actions (Sticky bottom bar on narrow screens) -->
+  <div class="export-bar">
+    <div class="export-row">
+      <button class="btn btn-success" id="copy-btn" type="button" aria-label="Copy all scanned codes">
+        📋 Copy All
+      </button>
+      <button class="btn btn-light" id="csv-btn" type="button" aria-label="Export scanned codes as CSV">
+        ⬇️ CSV
+      </button>
+      <button class="btn btn-light" id="share-btn" type="button" aria-label="Share or download scanned codes">
+        ↗️ Share
+      </button>
+    </div>
   </div>
 
 </main>
+
+<!-- Crop & Rotate Photo Modal -->
+<div class="crop-modal" id="crop-modal" hidden>
+  <div class="crop-dialog" role="dialog" aria-modal="true" aria-label="Crop and rotate photo">
+    <div class="crop-header">
+      <span>✂️ Crop &amp; Rotate Photo</span>
+      <button class="chip-btn" id="crop-close-btn" type="button" aria-label="Close crop dialog">✕</button>
+    </div>
+    <div class="crop-hint">
+      Rotate if needed, then drag a box around a single barcode to isolate it.
+    </div>
+    <div class="crop-viewport">
+      <div class="crop-stage" id="crop-stage">
+        <canvas id="crop-canvas"></canvas>
+        <div class="crop-box" id="crop-box" hidden></div>
+      </div>
+    </div>
+    <div class="crop-footer">
+      <button class="btn btn-light" id="crop-rotate-btn" type="button" aria-label="Rotate photo 90 degrees">↻ Rotate 90°</button>
+      <button class="btn btn-light" id="crop-reset-btn" type="button" aria-label="Reset crop to full image">Full</button>
+      <button class="btn btn-primary" id="crop-scan-btn" type="button" aria-label="Scan selected crop area">Scan Selection</button>
+    </div>
+  </div>
+</div>
+
+<!-- Full-Screen Barcode Type Guide Modal -->
+<div class="guide-modal" id="guide-modal" hidden role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+  <div class="guide-topbar">
+    <div class="guide-topbar-inner">
+      <div class="guide-head-row">
+        <div class="guide-title-wrap">
+          <h2 id="guide-modal-title">Barcode Type Guide</h2>
+          <p>Browse all supported formats or tap one to lock the scanner.</p>
+        </div>
+        <button class="chip-btn" id="guide-close-btn" type="button" aria-label="Close Barcode Type Guide">✕ Close</button>
+      </div>
+      <input
+        class="guide-search"
+        id="guide-search-input"
+        type="search"
+        placeholder="Search by type or use case (e.g. serial, retail, QR, shipping)…"
+        aria-label="Filter barcode types by name or use case"
+      >
+    </div>
+  </div>
+  <div class="guide-content">
+    <div class="guide-grid" id="guide-grid"></div>
+  </div>
+</div>
 
 <input type="file" id="file-input" accept="image/*" multiple hidden>
 <div class="file-reader" id="file-reader"></div>
@@ -1092,10 +1935,21 @@
     return document.getElementById(id);
   }
 
+  var engineSubtitle   = $("engine-subtitle");
   var cameraEl         = $("camera");
   var pausedBadgeEl    = $("paused-badge");
+  var detectedHintEl   = $("detected-hint");
+  var detectedFormatEl = $("detected-format");
   var statusEl         = $("status");
+  var rescanAutoBtn    = $("rescan-auto-btn");
+  var openCropBtn      = $("open-crop-btn");
   var counterEl        = $("counter");
+
+  var photoPickerEl    = $("photo-picker");
+  var pickerTitleEl    = $("picker-title");
+  var pickerListEl     = $("picker-list");
+  var pickerAddAllBtn  = $("picker-add-all");
+  var pickerCloseBtn   = $("picker-close");
 
   var startBtn         = $("start-btn");
   var photoBtn         = $("photo-btn");
@@ -1114,9 +1968,13 @@
   var manualForm       = $("manual-form");
   var manualInput      = $("manual-input");
 
+  var optionsCard      = $("options-card");
+  var optionsToggle    = $("options-toggle");
+  var optionsBody      = $("options-body");
   var optionsSummary   = $("options-summary");
 
   var formatSelect     = $("format-select");
+  var openGuideBtn     = $("open-guide-btn");
   var dupModeSelect    = $("dup-mode");
   var delaySelect      = $("delay-select");
   var minLenInput      = $("min-len-input");
@@ -1141,6 +1999,20 @@
   var csvBtn           = $("csv-btn");
   var shareBtn         = $("share-btn");
 
+  var cropModal        = $("crop-modal");
+  var cropCloseBtn     = $("crop-close-btn");
+  var cropStage        = $("crop-stage");
+  var cropCanvas       = $("crop-canvas");
+  var cropBoxEl        = $("crop-box");
+  var cropRotateBtn    = $("crop-rotate-btn");
+  var cropResetBtn     = $("crop-reset-btn");
+  var cropScanBtn      = $("crop-scan-btn");
+
+  var guideModal       = $("guide-modal");
+  var guideCloseBtn    = $("guide-close-btn");
+  var guideSearchInput = $("guide-search-input");
+  var guideGrid        = $("guide-grid");
+
   var fileInput        = $("file-input");
   var dropOverlay      = $("drop-overlay");
 
@@ -1150,6 +2022,8 @@
   var busy             = false;
   var torchOn          = false;
   var wakeLock         = null;
+  var wasmReady        = false;
+  var wasmFailed       = false;
 
   var availableCameras = [];
   var activeCameraId   = "";
@@ -1157,6 +2031,7 @@
   var audioContext     = null;
   var flashTimer       = null;
   var toastTimer       = null;
+  var hintTimer        = null;
   var statusTimer      = null;
   var clearTimer       = null;
   var restoreTimer     = null;
@@ -1169,8 +2044,202 @@
   var lastAction       = null;
   var clearedBackup    = null;
 
+  // Photo state
+  var lastPhotoImg      = null;
+  var lastPhotoFiles    = [];
+  var pendingCandidates = [];
+  var cropRotation      = 0;
+  var cropSelection     = null;
+  var cropDragging      = false;
+  var cropStart         = null;
+
   var prefs            = loadPrefs();
   var items            = loadItems();
+
+  /* =========================================================
+     Barcode Type Guide Catalog & SVG Patterns
+     ========================================================= */
+
+  var SVG_PATTERNS = {
+    auto: '<svg width="62" height="38" viewBox="0 0 62 38" fill="none"><rect x="3" y="6" width="2" height="26" fill="currentColor"/><rect x="7" y="6" width="4" height="26" fill="currentColor"/><rect x="13" y="6" width="1.5" height="26" fill="currentColor"/><rect x="17" y="6" width="3" height="26" fill="currentColor"/><rect x="22" y="6" width="2" height="26" fill="currentColor"/><rect x="31" y="6" width="10" height="10" stroke="currentColor" stroke-width="2"/><rect x="34" y="9" width="4" height="4" fill="currentColor"/><rect x="47" y="6" width="10" height="10" stroke="currentColor" stroke-width="2"/><rect x="50" y="9" width="4" height="4" fill="currentColor"/><rect x="31" y="22" width="10" height="10" stroke="currentColor" stroke-width="2"/><rect x="34" y="25" width="4" height="4" fill="currentColor"/><rect x="45" y="21" width="4" height="4" fill="currentColor"/><rect x="51" y="24" width="6" height="4" fill="currentColor"/><rect x="45" y="28" width="5" height="4" fill="currentColor"/></svg>',
+    bars1d: '<svg width="62" height="38" viewBox="0 0 62 38" fill="none"><rect x="4" y="5" width="3" height="28" fill="currentColor"/><rect x="9" y="5" width="1.5" height="28" fill="currentColor"/><rect x="13" y="5" width="4" height="28" fill="currentColor"/><rect x="19" y="5" width="2" height="28" fill="currentColor"/><rect x="23" y="5" width="1.5" height="28" fill="currentColor"/><rect x="27" y="5" width="4.5" height="28" fill="currentColor"/><rect x="34" y="5" width="2" height="28" fill="currentColor"/><rect x="38" y="5" width="3" height="28" fill="currentColor"/><rect x="43" y="5" width="1.5" height="28" fill="currentColor"/><rect x="47" y="5" width="4" height="28" fill="currentColor"/><rect x="53" y="5" width="2" height="28" fill="currentColor"/><rect x="57" y="5" width="2" height="28" fill="currentColor"/></svg>',
+    code128: '<svg width="62" height="38" viewBox="0 0 62 38" fill="none"><rect x="3" y="4" width="2.5" height="25" fill="currentColor"/><rect x="7" y="4" width="1" height="25" fill="currentColor"/><rect x="10" y="4" width="3.5" height="25" fill="currentColor"/><rect x="15" y="4" width="1.5" height="25" fill="currentColor"/><rect x="18" y="4" width="2.5" height="25" fill="currentColor"/><rect x="22" y="4" width="1" height="25" fill="currentColor"/><rect x="25" y="4" width="4" height="25" fill="currentColor"/><rect x="31" y="4" width="1.5" height="25" fill="currentColor"/><rect x="34" y="4" width="2" height="25" fill="currentColor"/><rect x="38" y="4" width="3.5" height="25" fill="currentColor"/><rect x="43" y="4" width="1.5" height="25" fill="currentColor"/><rect x="46" y="4" width="3" height="25" fill="currentColor"/><rect x="51" y="4" width="1.5" height="25" fill="currentColor"/><rect x="54" y="4" width="4" height="25" fill="currentColor"/><text x="31" y="36" text-anchor="middle" font-size="6.5" font-family="monospace" font-weight="700" fill="currentColor">SN-128A</text></svg>',
+    code39: '<svg width="62" height="38" viewBox="0 0 62 38" fill="none"><rect x="4" y="5" width="1.5" height="24" fill="currentColor"/><rect x="8" y="5" width="4" height="24" fill="currentColor"/><rect x="14" y="5" width="1.5" height="24" fill="currentColor"/><rect x="18" y="5" width="4" height="24" fill="currentColor"/><rect x="25" y="5" width="1.5" height="24" fill="currentColor"/><rect x="28" y="5" width="4" height="24" fill="currentColor"/><rect x="34" y="5" width="1.5" height="24" fill="currentColor"/><rect x="38" y="5" width="4" height="24" fill="currentColor"/><rect x="45" y="5" width="1.5" height="24" fill="currentColor"/><rect x="49" y="5" width="4" height="24" fill="currentColor"/><rect x="55" y="5" width="1.5" height="24" fill="currentColor"/><text x="31" y="36" text-anchor="middle" font-size="6.5" font-family="monospace" font-weight="700" fill="currentColor">*A-39*</text></svg>',
+    retail: '<svg width="62" height="38" viewBox="0 0 62 38" fill="none"><rect x="4" y="4" width="2" height="29" fill="currentColor"/><rect x="7.5" y="4" width="1.5" height="29" fill="currentColor"/><rect x="11" y="4" width="3" height="24" fill="currentColor"/><rect x="16" y="4" width="1.5" height="24" fill="currentColor"/><rect x="19" y="4" width="3.5" height="24" fill="currentColor"/><rect x="24.5" y="4" width="2" height="24" fill="currentColor"/><rect x="29" y="4" width="1.5" height="29" fill="currentColor"/><rect x="32" y="4" width="1.5" height="29" fill="currentColor"/><rect x="36" y="4" width="3" height="24" fill="currentColor"/><rect x="41" y="4" width="1.5" height="24" fill="currentColor"/><rect x="44.5" y="4" width="3.5" height="24" fill="currentColor"/><rect x="50" y="4" width="2" height="24" fill="currentColor"/><rect x="54" y="4" width="1.5" height="29" fill="currentColor"/><rect x="57" y="4" width="2" height="29" fill="currentColor"/><text x="19" y="35" text-anchor="middle" font-size="6" font-family="monospace" font-weight="700" fill="currentColor">89012</text><text x="44" y="35" text-anchor="middle" font-size="6" font-family="monospace" font-weight="700" fill="currentColor">34567</text></svg>',
+    itf: '<svg width="62" height="38" viewBox="0 0 62 38" fill="none"><rect x="3" y="4" width="56" height="30" stroke="currentColor" stroke-width="2"/><rect x="8" y="8" width="2" height="22" fill="currentColor"/><rect x="12" y="8" width="4" height="22" fill="currentColor"/><rect x="18" y="8" width="2" height="22" fill="currentColor"/><rect x="22" y="8" width="4" height="22" fill="currentColor"/><rect x="28" y="8" width="2" height="22" fill="currentColor"/><rect x="33" y="8" width="4" height="22" fill="currentColor"/><rect x="39" y="8" width="2" height="22" fill="currentColor"/><rect x="43" y="8" width="4" height="22" fill="currentColor"/><rect x="49" y="8" width="3" height="22" fill="currentColor"/></svg>',
+    qr: '<svg width="38" height="38" viewBox="0 0 38 38" fill="none"><rect x="3" y="3" width="11" height="11" stroke="currentColor" stroke-width="2.2"/><rect x="6.5" y="6.5" width="4" height="4" fill="currentColor"/><rect x="24" y="3" width="11" height="11" stroke="currentColor" stroke-width="2.2"/><rect x="27.5" y="6.5" width="4" height="4" fill="currentColor"/><rect x="3" y="24" width="11" height="11" stroke="currentColor" stroke-width="2.2"/><rect x="6.5" y="27.5" width="4" height="4" fill="currentColor"/><rect x="17" y="4" width="3" height="3" fill="currentColor"/><rect x="17" y="10" width="3" height="6" fill="currentColor"/><rect x="5" y="17" width="5" height="3" fill="currentColor"/><rect x="13" y="17" width="6" height="3" fill="currentColor"/><rect x="22" y="17" width="4" height="4" fill="currentColor"/><rect x="29" y="17" width="6" height="3" fill="currentColor"/><rect x="18" y="23" width="4" height="4" fill="currentColor"/><rect x="25" y="23" width="4" height="4" fill="currentColor"/><rect x="31" y="24" width="4" height="6" fill="currentColor"/><rect x="18" y="30" width="6" height="4" fill="currentColor"/><rect x="27" y="31" width="8" height="3" fill="currentColor"/></svg>',
+    datamatrix: '<svg width="38" height="38" viewBox="0 0 38 38" fill="none"><path d="M5 4V34H35" stroke="currentColor" stroke-width="3" stroke-linecap="square"/><rect x="9" y="4" width="3" height="3" fill="currentColor"/><rect x="15" y="4" width="3" height="3" fill="currentColor"/><rect x="21" y="4" width="3" height="3" fill="currentColor"/><rect x="27" y="4" width="3" height="3" fill="currentColor"/><rect x="33" y="4" width="3" height="3" fill="currentColor"/><rect x="33" y="10" width="3" height="3" fill="currentColor"/><rect x="33" y="16" width="3" height="3" fill="currentColor"/><rect x="33" y="22" width="3" height="3" fill="currentColor"/><rect x="33" y="28" width="3" height="3" fill="currentColor"/><rect x="10" y="10" width="4" height="4" fill="currentColor"/><rect x="17" y="10" width="4" height="4" fill="currentColor"/><rect x="24" y="12" width="5" height="4" fill="currentColor"/><rect x="11" y="18" width="6" height="4" fill="currentColor"/><rect x="20" y="18" width="4" height="5" fill="currentColor"/><rect x="26" y="21" width="4" height="4" fill="currentColor"/><rect x="10" y="25" width="4" height="5" fill="currentColor"/><rect x="17" y="26" width="6" height="4" fill="currentColor"/><rect x="26" y="27" width="4" height="3" fill="currentColor"/></svg>',
+    pdf417: '<svg width="62" height="38" viewBox="0 0 62 38" fill="none"><rect x="3" y="6" width="3" height="26" fill="currentColor"/><rect x="7" y="6" width="1.5" height="26" fill="currentColor"/><rect x="53" y="6" width="1.5" height="26" fill="currentColor"/><rect x="56" y="6" width="3" height="26" fill="currentColor"/><g fill="currentColor"><rect x="11" y="7" width="6" height="3"/><rect x="19" y="7" width="4" height="3"/><rect x="26" y="7" width="8" height="3"/><rect x="37" y="7" width="5" height="3"/><rect x="44" y="7" width="6" height="3"/><rect x="11" y="12" width="4" height="3"/><rect x="17" y="12" width="9" height="3"/><rect x="28" y="12" width="4" height="3"/><rect x="35" y="12" width="7" height="3"/><rect x="45" y="12" width="5" height="3"/><rect x="11" y="17" width="8" height="3"/><rect x="21" y="17" width="5" height="3"/><rect x="29" y="17" width="6" height="3"/><rect x="38" y="17" width="4" height="3"/><rect x="44" y="17" width="6" height="3"/><rect x="11" y="22" width="5" height="3"/><rect x="18" y="22" width="7" height="3"/><rect x="27" y="22" width="8" height="3"/><rect x="38" y="22" width="6" height="3"/><rect x="46" y="22" width="4" height="3"/><rect x="11" y="27" width="7" height="3"/><rect x="20" y="27" width="4" height="3"/><rect x="26" y="27" width="6" height="3"/><rect x="34" y="27" width="9" height="3"/><rect x="45" y="27" width="5" height="3"/></g></svg>',
+    aztec: '<svg width="38" height="38" viewBox="0 0 38 38" fill="none"><rect x="13" y="13" width="12" height="12" stroke="currentColor" stroke-width="2"/><rect x="17" y="17" width="4" height="4" fill="currentColor"/><rect x="9" y="9" width="20" height="20" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2"/><rect x="4" y="4" width="4" height="4" fill="currentColor"/><rect x="11" y="4" width="5" height="3" fill="currentColor"/><rect x="21" y="4" width="6" height="3" fill="currentColor"/><rect x="30" y="4" width="4" height="4" fill="currentColor"/><rect x="4" y="13" width="3" height="6" fill="currentColor"/><rect x="31" y="12" width="3" height="7" fill="currentColor"/><rect x="4" y="23" width="3" height="5" fill="currentColor"/><rect x="31" y="23" width="3" height="5" fill="currentColor"/><rect x="4" y="30" width="4" height="4" fill="currentColor"/><rect x="12" y="31" width="6" height="3" fill="currentColor"/><rect x="22" y="31" width="5" height="3" fill="currentColor"/><rect x="30" y="30" width="4" height="4" fill="currentColor"/></svg>',
+    maxicode: '<svg width="38" height="38" viewBox="0 0 38 38" fill="none"><circle cx="19" cy="19" r="7" stroke="currentColor" stroke-width="2"/><circle cx="19" cy="19" r="3" stroke="currentColor" stroke-width="2"/><g fill="currentColor"><circle cx="7" cy="7" r="1.7"/><circle cx="13" cy="7" r="1.7"/><circle cx="19" cy="7" r="1.7"/><circle cx="25" cy="7" r="1.7"/><circle cx="31" cy="7" r="1.7"/><circle cx="7" cy="13" r="1.7"/><circle cx="31" cy="13" r="1.7"/><circle cx="7" cy="19" r="1.7"/><circle cx="31" cy="19" r="1.7"/><circle cx="7" cy="25" r="1.7"/><circle cx="31" cy="25" r="1.7"/><circle cx="7" cy="31" r="1.7"/><circle cx="13" cy="31" r="1.7"/><circle cx="19" cy="31" r="1.7"/><circle cx="25" cy="31" r="1.7"/><circle cx="31" cy="31" r="1.7"/></g></svg>'
+  };
+
+  var BARCODE_TYPES = [
+    {
+      value: "auto",
+      name: "Auto (All Supported Types)",
+      category: "Smart",
+      svg: SVG_PATTERNS.auto,
+      description: "Automatically detects any 1D barcode or 2D code in the frame without locking a format.",
+      useCases: ["Mixed labels", "General scanning", "Multi-barcode photos"]
+    },
+    {
+      value: "1d",
+      name: "All 1D Barcodes",
+      category: "Group",
+      svg: SVG_PATTERNS.bars1d,
+      description: "Restricts scanning to linear bar-style codes while ignoring nearby QR or 2D codes.",
+      useCases: ["Serial numbers", "Retail products", "Warehouse labels"]
+    },
+    {
+      value: "2d",
+      name: "All 2D Codes",
+      category: "Group",
+      svg: SVG_PATTERNS.qr,
+      description: "Restricts scanning to 2D matrix and stacked codes while ignoring 1D linear bars.",
+      useCases: ["QR codes", "Parts tracking", "Tickets & IDs"]
+    },
+    {
+      value: "CODE_128",
+      name: "Code 128",
+      category: "1D Barcode",
+      svg: SVG_PATTERNS.code128,
+      description: "High-density alphanumeric linear barcode supporting full ASCII characters.",
+      useCases: ["Serial numbers", "IMEI labels", "Shipping & logistics", "Asset tags"]
+    },
+    {
+      value: "CODE_39",
+      name: "Code 39",
+      category: "1D Barcode",
+      svg: SVG_PATTERNS.code39,
+      description: "Classic industrial barcode encoding uppercase letters, digits, and basic symbols.",
+      useCases: ["Manufacturing", "Automotive parts", "Inventory badges", "Government assets"]
+    },
+    {
+      value: "CODE_93",
+      name: "Code 93",
+      category: "1D Barcode",
+      svg: SVG_PATTERNS.code128,
+      description: "Compact, more secure successor to Code 39 with built-in dual check digits.",
+      useCases: ["Postal services", "Electronics labels", "Logistics parcels"]
+    },
+    {
+      value: "CODABAR",
+      name: "Codabar",
+      category: "1D Barcode",
+      svg: SVG_PATTERNS.code39,
+      description: "Self-checking numeric barcode designed to print reliably on simple dot-matrix labels.",
+      useCases: ["Libraries", "Blood banks", "Courier airbills", "Medical labs"]
+    },
+    {
+      value: "ITF",
+      name: "ITF / Interleaved 2 of 5",
+      category: "1D Barcode",
+      svg: SVG_PATTERNS.itf,
+      description: "Numeric-only paired-digit barcode built for rough printing on cardboard cartons.",
+      useCases: ["Outer shipping cartons", "Warehouse pallets", "Bulk distribution"]
+    },
+    {
+      value: "EAN_13",
+      name: "EAN-13",
+      category: "1D Barcode",
+      svg: SVG_PATTERNS.retail,
+      description: "Standard 13-digit international retail barcode printed on consumer packaging worldwide.",
+      useCases: ["Retail products", "Grocery & FMCG", "ISBN books"]
+    },
+    {
+      value: "EAN_8",
+      name: "EAN-8",
+      category: "1D Barcode",
+      svg: SVG_PATTERNS.retail,
+      description: "Shortened 8-digit version of EAN-13 made for small retail packages with limited space.",
+      useCases: ["Small retail goods", "Cosmetics", "Confectionery"]
+    },
+    {
+      value: "UPC_A",
+      name: "UPC-A",
+      category: "1D Barcode",
+      svg: SVG_PATTERNS.retail,
+      description: "Standard 12-digit North American point-of-sale product barcode.",
+      useCases: ["US & Canada retail", "Consumer electronics", "Point of sale"]
+    },
+    {
+      value: "UPC_E",
+      name: "UPC-E",
+      category: "1D Barcode",
+      svg: SVG_PATTERNS.retail,
+      description: "Zero-suppressed compact 6/8-digit variant of UPC-A for tiny consumer items.",
+      useCases: ["Compact packaging", "Beverage cans", "Small retail items"]
+    },
+    {
+      value: "QR_CODE",
+      name: "QR Code",
+      category: "2D Code",
+      svg: SVG_PATTERNS.qr,
+      description: "Fast-reading square matrix code capable of storing URLs, text, and structured payloads.",
+      useCases: ["Web links", "Payments", "Asset labels", "Event check-in"]
+    },
+    {
+      value: "DATA_MATRIX",
+      name: "Data Matrix",
+      category: "2D Code",
+      svg: SVG_PATTERNS.datamatrix,
+      description: "Ultra-compact 2D grid readable even at tiny sizes or laser-etched directly on metal.",
+      useCases: ["PCBs & microchips", "Medical devices", "Hardware serials"]
+    },
+    {
+      value: "PDF_417",
+      name: "PDF417",
+      category: "2D Code",
+      svg: SVG_PATTERNS.pdf417,
+      description: "Stacked linear 2D barcode storing large structured data blocks with error correction.",
+      useCases: ["Driver's licenses", "Boarding passes", "Freight manifests"]
+    },
+    {
+      value: "AZTEC",
+      name: "Aztec",
+      category: "2D Code",
+      svg: SVG_PATTERNS.aztec,
+      description: "Center-bullseye 2D code that needs no quiet border and scans quickly from phone screens.",
+      useCases: ["Train & airline tickets", "Mobile passes", "Transit cards"]
+    },
+    {
+      value: "MAXICODE",
+      name: "MaxiCode",
+      category: "2D Code",
+      svg: SVG_PATTERNS.maxicode,
+      description: "Fixed-size hexagonal bullseye 2D code engineered for high-speed parcel sorting.",
+      useCases: ["UPS shipping labels", "High-speed logistics", "Package tracking"]
+    }
+  ];
+
+  /* =========================================================
+     Warm Up ZXing-C++ WebAssembly Engine
+     ========================================================= */
+
+  function initWasmEngine() {
+    if (window.ZXingWASM && typeof window.ZXingWASM.readBarcodes === "function") {
+      if (typeof window.ZXingWASM.prepareZXingModule === "function") {
+        window.ZXingWASM.prepareZXingModule({ fireImmediately: true })
+          .then(function () {
+            wasmReady = true;
+            wasmFailed = false;
+            engineSubtitle.textContent = "Batch barcode & serial capture • WASM Engine Ready";
+          })
+          .catch(function (err) {
+            wasmFailed = true;
+            console.warn("WASM init failed:", err);
+            engineSubtitle.textContent = "Batch barcode & serial capture • Native/Fallback Engine";
+          });
+      } else {
+        wasmReady = true;
+        engineSubtitle.textContent = "Batch barcode & serial capture • WASM Engine Ready";
+      }
+    } else {
+      wasmFailed = true;
+      engineSubtitle.textContent = "Batch barcode & serial capture • Native/Fallback Engine";
+    }
+  }
 
   /* =========================================================
      Persistence & Legacy Migration
@@ -1184,7 +2253,7 @@
     var defaults = {
       format: "auto",
       dupMode: "unique",
-      delayMs: 500,
+      delayMs: 300,
       minLen: 0,
       prefix: "",
       sound: true,
@@ -1207,7 +2276,7 @@
     prefs = {
       format: formatSelect.value,
       dupMode: dupModeSelect.value,
-      delayMs: Number(delaySelect.value) || 500,
+      delayMs: Number(delaySelect.value) || 300,
       minLen: Math.max(0, parseInt(minLenInput.value, 10) || 0),
       prefix: prefixInput.value.trim(),
       sound: soundCheck.checked,
@@ -1256,7 +2325,6 @@
         }
       }
 
-      // Migrate v1 string array seamlessly
       var rawV1 = localStorage.getItem(LEGACY_STORAGE_KEY);
       if (rawV1) {
         var legacy = JSON.parse(rawV1);
@@ -1304,43 +2372,166 @@
       (prefs.delayMs / 1000).toFixed(1) + "s"
     ];
 
-    if (prefs.minLen > 0) {
-      parts.push("≥" + prefs.minLen + " chars");
-    }
-    if (prefs.prefix) {
-      parts.push("Starts \"" + prefs.prefix + "\"");
-    }
+    if (prefs.minLen > 0) parts.push("≥" + prefs.minLen + " chars");
+    if (prefs.prefix) parts.push("Starts \"" + prefs.prefix + "\"");
 
     optionsSummary.textContent = parts.join(" • ");
   }
 
   /* =========================================================
-     Screen Wake Lock (Keep screen on while scanning)
+     Collapsible Options Accordion
+     ========================================================= */
+
+  function setOptionsExpanded(expanded) {
+    optionsCard.classList.toggle("expanded", expanded);
+    optionsToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+    optionsBody.hidden = !expanded;
+  }
+
+  optionsToggle.addEventListener("click", function () {
+    var isExpanded = optionsToggle.getAttribute("aria-expanded") === "true";
+    setOptionsExpanded(!isExpanded);
+  });
+
+  /* =========================================================
+     Barcode Type Guide Modal
+     ========================================================= */
+
+  function renderGuideCards(filterText) {
+    var q = String(filterText || "").trim().toLowerCase();
+    var currentVal = formatSelect.value;
+
+    var filtered = BARCODE_TYPES.filter(function (item) {
+      if (!q) return true;
+      var hay = (
+        item.name + " " +
+        item.category + " " +
+        item.description + " " +
+        item.useCases.join(" ")
+      ).toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+
+    if (!filtered.length) {
+      guideGrid.innerHTML =
+        '<div class="guide-empty">No barcode types match "' +
+        escapeHtml(filterText.trim()) + '". Try "serial", "retail", or "QR".</div>';
+      return;
+    }
+
+    var fragment = document.createDocumentFragment();
+
+    filtered.forEach(function (entry) {
+      var isSelected = entry.value === currentVal;
+
+      var card = document.createElement("article");
+      card.className = "guide-card" + (isSelected ? " is-selected" : "");
+
+      var top = document.createElement("div");
+      top.className = "guide-card-top";
+
+      var pattern = document.createElement("div");
+      pattern.className = "guide-pattern";
+      pattern.setAttribute("aria-hidden", "true");
+      pattern.innerHTML = entry.svg;
+
+      var meta = document.createElement("div");
+      meta.className = "guide-card-meta";
+
+      var nameEl = document.createElement("div");
+      nameEl.className = "guide-card-name";
+      nameEl.textContent = entry.name;
+
+      var badgeEl = document.createElement("span");
+      badgeEl.className = "guide-badge";
+      badgeEl.textContent = entry.category;
+
+      meta.appendChild(nameEl);
+      meta.appendChild(badgeEl);
+      top.appendChild(pattern);
+      top.appendChild(meta);
+
+      var descEl = document.createElement("p");
+      descEl.className = "guide-desc";
+      descEl.textContent = entry.description;
+
+      var usesEl = document.createElement("div");
+      usesEl.className = "guide-uses";
+      entry.useCases.forEach(function (useText) {
+        var tag = document.createElement("span");
+        tag.className = "guide-use-tag";
+        tag.textContent = useText;
+        usesEl.appendChild(tag);
+      });
+
+      var useBtn = document.createElement("button");
+      useBtn.type = "button";
+      useBtn.className = "guide-use-btn" + (isSelected ? " selected-btn" : "");
+      useBtn.textContent = isSelected ? "✓ Currently active — Use this type" : "Use this type";
+      useBtn.setAttribute("aria-label", "Use " + entry.name);
+      useBtn.addEventListener("click", function () {
+        selectFormatFromGuide(entry.value, entry.name);
+      });
+
+      card.appendChild(top);
+      card.appendChild(descEl);
+      card.appendChild(usesEl);
+      card.appendChild(useBtn);
+      fragment.appendChild(card);
+    });
+
+    guideGrid.innerHTML = "";
+    guideGrid.appendChild(fragment);
+  }
+
+  function openGuideModal() {
+    guideSearchInput.value = "";
+    renderGuideCards("");
+    guideModal.hidden = false;
+    document.body.classList.add("modal-open");
+    guideSearchInput.focus();
+  }
+
+  function closeGuideModal() {
+    guideModal.hidden = true;
+    if (cropModal.hidden) {
+      document.body.classList.remove("modal-open");
+    }
+    openGuideBtn.focus();
+  }
+
+  function selectFormatFromGuide(value, name) {
+    formatSelect.value = value;
+    savePrefs();
+    closeGuideModal();
+    if (running) {
+      restartCameraIfRunning();
+    } else {
+      setStatus("Scanner type set to " + name + ".", false);
+    }
+  }
+
+  /* =========================================================
+     Screen Wake Lock
      ========================================================= */
 
   async function acquireWakeLock() {
-    if (!("wakeLock" in navigator) || document.hidden) {
-      return;
-    }
+    if (!("wakeLock" in navigator) || document.hidden) return;
     try {
       wakeLock = await navigator.wakeLock.request("screen");
-      wakeLock.addEventListener("release", function () {
-        wakeLock = null;
-      });
+      wakeLock.addEventListener("release", function () { wakeLock = null; });
     } catch (e) {}
   }
 
   async function releaseWakeLock() {
     if (wakeLock) {
-      try {
-        await wakeLock.release();
-      } catch (e) {}
+      try { await wakeLock.release(); } catch (e) {}
       wakeLock = null;
     }
   }
 
   /* =========================================================
-     Audio & Haptics
+     Audio, Haptics & Visual Feedback
      ========================================================= */
 
   function ensureAudio() {
@@ -1400,13 +2591,126 @@
     }
   }
 
+  function feedbackError() {
+    playTone(210, 0.11, 0, "sawtooth");
+    playTone(160, 0.14, 0.11, "sawtooth");
+    if (prefs.vibrate && navigator.vibrate) {
+      try { navigator.vibrate([55, 40, 55]); } catch (e) {}
+    }
+    if (running) {
+      flashCamera("error");
+    }
+    statusEl.classList.remove("status-shake");
+    void statusEl.offsetWidth;
+    statusEl.classList.add("status-shake");
+  }
+
   /* =========================================================
-     Scanner Formats & Viewfinder Sizing
+     Format Normalization & Matching Across All Engines
      ========================================================= */
 
+  var FORMAT_1D_NAMES = [
+    "CODE_128", "CODE_39", "CODE_93", "CODABAR",
+    "ITF", "EAN_13", "EAN_8", "UPC_A", "UPC_E",
+    "RSS_14", "RSS_EXPANDED"
+  ];
+
+  var FORMAT_2D_NAMES = [
+    "QR_CODE", "DATA_MATRIX", "PDF_417", "AZTEC", "MAXICODE"
+  ];
+
+  var WASM_FORMAT_MAP = {
+    CODE_128: "Code128",
+    CODE_39: "Code39",
+    CODE_93: "Code93",
+    CODABAR: "Codabar",
+    ITF: "ITF",
+    EAN_13: "EAN-13",
+    EAN_8: "EAN-8",
+    UPC_A: "UPC-A",
+    UPC_E: "UPC-E",
+    QR_CODE: "QRCode",
+    DATA_MATRIX: "DataMatrix",
+    PDF_417: "PDF417",
+    AZTEC: "Aztec",
+    MAXICODE: "MaxiCode"
+  };
+
+  function getSelectedWasmFormats() {
+    var selected = formatSelect.value;
+    if (selected === "auto") return null;
+    if (selected === "1d") return ["LinearCodes"];
+    if (selected === "2d") return ["MatrixCodes"];
+    return WASM_FORMAT_MAP[selected] ? [WASM_FORMAT_MAP[selected]] : null;
+  }
+
+  function normalizeFormatKey(name) {
+    return String(name || "")
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "");
+  }
+
+  function prettyFormatName(name) {
+    var key = normalizeFormatKey(name);
+    var map = {
+      CODE128: "CODE 128",
+      GS1128: "CODE 128",
+      CODE39: "CODE 39",
+      CODE93: "CODE 93",
+      CODABAR: "CODABAR",
+      ITF: "ITF",
+      ITF14: "ITF-14",
+      EAN13: "EAN-13",
+      EAN8: "EAN-8",
+      UPCA: "UPC-A",
+      UPCE: "UPC-E",
+      QRCODE: "QR CODE",
+      MICROQRCODE: "MICRO QR",
+      DATAMATRIX: "DATA MATRIX",
+      PDF417: "PDF417",
+      AZTEC: "AZTEC",
+      MAXICODE: "MAXICODE"
+    };
+    return map[key] || String(name || "SCAN").replace(/_/g, " ").toUpperCase();
+  }
+
+  function matchesSelectedFormat(detectedFormat) {
+    var selected = formatSelect.value;
+    if (selected === "auto") return true;
+
+    var key = normalizeFormatKey(detectedFormat);
+    if (!key || key === "SCAN" || key === "PHOTO" || key === "MANUAL") return true;
+
+    var set1D = [
+      "CODE128", "GS1128", "CODE39", "CODE93", "CODABAR",
+      "ITF", "ITF14", "EAN13", "EAN8", "UPCA", "UPCE",
+      "DATABAR", "DATABAREXPANDED", "DATABARLIMITED", "RSS14", "RSSEXPANDED"
+    ];
+    var set2D = [
+      "QRCODE", "MICROQRCODE", "RMQRCODE", "DATAMATRIX",
+      "PDF417", "MICROPDF417", "AZTEC", "MAXICODE"
+    ];
+
+    if (selected === "1d") return set1D.indexOf(key) !== -1;
+    if (selected === "2d") return set2D.indexOf(key) !== -1;
+
+    var wanted = normalizeFormatKey(selected);
+    if (wanted === "CODE128" && key === "GS1128") return true;
+    if (wanted === "ITF" && key === "ITF14") return true;
+    return key === wanted;
+  }
+
+  function getSelectedFormatNames() {
+    var selected = formatSelect.value;
+    if (selected === "auto") return null;
+    if (selected === "1d") return FORMAT_1D_NAMES;
+    if (selected === "2d") return FORMAT_2D_NAMES;
+    return [selected];
+  }
+
   function toFormats(names) {
-    if (typeof Html5QrcodeSupportedFormats === "undefined") {
-      return [];
+    if (!names || typeof Html5QrcodeSupportedFormats === "undefined") {
+      return null;
     }
     return names.map(function (name) {
       return Html5QrcodeSupportedFormats[name];
@@ -1415,66 +2719,28 @@
     });
   }
 
-  function getSelectedFormats() {
-    var selected = formatSelect.value;
-
-    if (selected === "auto") return null;
-
-    if (selected === "1d") {
-      return toFormats([
-        "CODE_128", "CODE_39", "CODE_93", "CODABAR",
-        "ITF", "EAN_13", "EAN_8", "UPC_A", "UPC_E",
-        "RSS_14", "RSS_EXPANDED"
-      ]);
+  function getEngineOptions(useNativeDetector) {
+    var options = { verbose: false };
+    if (useNativeDetector !== false) {
+      options.experimentalFeatures = { useBarCodeDetectorIfSupported: true };
     }
 
-    if (selected === "2d") {
-      return toFormats([
-        "QR_CODE", "DATA_MATRIX", "PDF_417", "AZTEC", "MAXICODE"
-      ]);
-    }
-
-    return toFormats([selected]);
-  }
-
-  function getEngineOptions() {
-    var options = {
-      verbose: false,
-      experimentalFeatures: {
-        useBarCodeDetectorIfSupported: true
-      }
-    };
-
-    var formats = getSelectedFormats();
+    var formats = toFormats(getSelectedFormatNames());
     if (formats && formats.length) {
       options.formatsToSupport = formats;
     }
-
     return options;
   }
 
-  function getScanBox(viewWidth, viewHeight) {
-    var selected = formatSelect.value;
-    var squareTypes = ["2d", "QR_CODE", "DATA_MATRIX", "AZTEC", "MAXICODE"];
-
-    if (squareTypes.indexOf(selected) !== -1) {
-      var size = Math.max(60, Math.floor(Math.min(viewWidth, viewHeight) * 0.72));
-      return { width: size, height: size };
+  async function createNativeDetector() {
+    if (typeof window.BarcodeDetector !== "function") return null;
+    try {
+      var supported = await window.BarcodeDetector.getSupportedFormats();
+      if (!Array.isArray(supported) || !supported.length) return null;
+      return new window.BarcodeDetector({ formats: supported });
+    } catch (e) {
+      return null;
     }
-
-    var width = Math.max(80, Math.floor(viewWidth * 0.88));
-    var height;
-
-    if (selected === "auto") {
-      height = Math.floor(Math.min(viewHeight * 0.62, width * 0.7));
-    } else {
-      height = Math.floor(Math.min(viewHeight * 0.46, width * 0.42));
-    }
-
-    return {
-      width: width,
-      height: Math.max(60, height)
-    };
   }
 
   function extractFormatName(decodedResult) {
@@ -1483,9 +2749,7 @@
         decodedResult.result &&
         decodedResult.result.format &&
         decodedResult.result.format.formatName;
-      if (name) {
-        return String(name).replace(/_/g, " ");
-      }
+      if (name) return prettyFormatName(name);
     } catch (e) {}
     return "SCAN";
   }
@@ -1504,19 +2768,36 @@
     setStatus(message, false);
     statusTimer = setTimeout(function () {
       if (running && !paused) {
-        setStatus("Auto-scanning — show the next barcode.", false);
+        setStatus("Auto-scanning full frame — show the next barcode.", false);
       }
     }, Math.max(1200, prefs.delayMs + 400));
   }
 
   function flashCamera(type) {
     clearTimeout(flashTimer);
-    cameraEl.classList.remove("scan-good", "scan-duplicate");
-    cameraEl.classList.add(type === "duplicate" ? "scan-duplicate" : "scan-good");
-
+    cameraEl.classList.remove("scan-good", "scan-duplicate", "scan-error");
+    var cls = type === "duplicate"
+      ? "scan-duplicate"
+      : (type === "error" ? "scan-error" : "scan-good");
+    cameraEl.classList.add(cls);
     flashTimer = setTimeout(function () {
-      cameraEl.classList.remove("scan-good", "scan-duplicate");
-    }, Math.min(prefs.delayMs, 550));
+      cameraEl.classList.remove("scan-good", "scan-duplicate", "scan-error");
+    }, Math.min(Math.max(prefs.delayMs, 320), 550));
+  }
+
+  function showDetectedHint(formatLabel, isDuplicate) {
+    if (!formatLabel) return;
+    clearTimeout(hintTimer);
+    detectedFormatEl.textContent = formatLabel;
+    detectedHintEl.classList.toggle("duplicate", Boolean(isDuplicate));
+    detectedHintEl.hidden = false;
+    detectedHintEl.style.animation = "none";
+    void detectedHintEl.offsetWidth;
+    detectedHintEl.style.animation = "";
+
+    hintTimer = setTimeout(function () {
+      detectedHintEl.hidden = true;
+    }, 4500);
   }
 
   function showToast(text, isDuplicate, showUndo) {
@@ -1525,7 +2806,6 @@
     scanToastEl.classList.toggle("duplicate", Boolean(isDuplicate));
     toastUndoBtn.hidden = !showUndo;
     scanToastEl.hidden = false;
-
     toastTimer = setTimeout(function () {
       scanToastEl.hidden = true;
     }, 2400);
@@ -1558,11 +2838,10 @@
 
   function setRunningUI(isRunning) {
     running = isRunning;
-
-    // Hide the entire camera box when NOT running to save space
     cameraEl.hidden = !isRunning;
 
     startBtn.textContent = isRunning ? "Stop Camera" : "Start Camera";
+    startBtn.setAttribute("aria-label", isRunning ? "Stop camera scanner" : "Start camera scanner");
     startBtn.className = isRunning
       ? "btn btn-stop btn-main"
       : "btn btn-primary btn-main";
@@ -1572,22 +2851,32 @@
     if (!isRunning) {
       paused = false;
       torchOn = false;
-      cameraEl.classList.remove("paused", "has-zoom");
+      cameraEl.classList.remove("paused", "has-zoom", "scan-good", "scan-duplicate", "scan-error");
       pausedBadgeEl.hidden = true;
       torchBtn.hidden = true;
       torchBtn.classList.remove("active");
       switchCamBtn.hidden = true;
       zoomBarEl.hidden = true;
       scanToastEl.hidden = true;
+      detectedHintEl.hidden = true;
       updatePauseButton();
     }
   }
 
   function updatePauseButton() {
     pauseBtn.textContent = paused ? "▶ Resume" : "⏸ Pause";
+    pauseBtn.setAttribute("aria-label", paused ? "Resume camera scanning" : "Pause camera scanning");
     pauseBtn.classList.toggle("paused-state", paused);
     cameraEl.classList.toggle("paused", paused);
     pausedBadgeEl.hidden = !paused;
+  }
+
+  function escapeHtml(str) {
+    return str
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
   /* =========================================================
@@ -1603,13 +2892,30 @@
     if (!items.length) {
       listEl.innerHTML =
         '<div class="empty-list">' +
-          "<strong>No items scanned yet</strong>" +
-          "Start the camera, drop/upload a photo, or type a code above." +
-        "</div>";
+          '<div class="empty-illustration" aria-hidden="true">' +
+            '<svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
+              '<path d="M5 11V8a3 3 0 0 1 3-3h3"/>' +
+              '<path d="M25 5h3a3 3 0 0 1 3 3v3"/>' +
+              '<path d="M31 25v3a3 3 0 0 1-3 3h-3"/>' +
+              '<path d="M11 31H8a3 3 0 0 1-3-3v-3"/>' +
+              '<line x1="11" y1="12" x2="11" y2="24"/>' +
+              '<line x1="16" y1="12" x2="16" y2="24"/>' +
+              '<line x1="21" y1="12" x2="21" y2="24"/>' +
+              '<line x1="25" y1="12" x2="25" y2="24"/>' +
+              '<line x1="7" y1="18" x2="29" y2="18" stroke-width="1.8" stroke-dasharray="3 2"/>' +
+            '</svg>' +
+          '</div>' +
+          '<strong class="empty-heading">No items scanned yet</strong>' +
+          '<span>Capture serials and barcodes in seconds:</span>' +
+          '<ul class="empty-tips">' +
+            '<li><span class="tip-icon" aria-hidden="true">📷</span><span><b>Live Camera:</b> Tap <em>Start Camera</em> for continuous full-frame Turbo scanning.</span></li>' +
+            '<li><span class="tip-icon" aria-hidden="true">🖼️</span><span><b>Photo Scan:</b> Tap <em>Photo</em>, paste (Ctrl+V), or drag &amp; drop an image anywhere.</span></li>' +
+            '<li><span class="tip-icon" aria-hidden="true">⌨️</span><span><b>Manual / USB:</b> Type a serial above or scan directly with a USB barcode reader.</span></li>' +
+          '</ul>' +
+        '</div>';
       return;
     }
 
-    // Show newest scans at the top for instant visibility
     var displayEntries = [];
     for (var i = items.length - 1; i >= 0; i--) {
       if (!query || items[i].code.toLowerCase().indexOf(query) !== -1) {
@@ -1647,8 +2953,17 @@
       codeEl.className = "item-code";
       codeEl.textContent = item.code;
       codeEl.title = "Tap to copy this code";
+      codeEl.setAttribute("role", "button");
+      codeEl.setAttribute("tabindex", "0");
+      codeEl.setAttribute("aria-label", "Copy code " + item.code);
       codeEl.addEventListener("click", function () {
         copyText(item.code, "Copied: " + item.code);
+      });
+      codeEl.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          copyText(item.code, "Copied: " + item.code);
+        }
       });
 
       var meta = document.createElement("div");
@@ -1683,9 +2998,7 @@
       editBtn.textContent = "✎";
       editBtn.title = "Edit code";
       editBtn.setAttribute("aria-label", "Edit " + item.code);
-      editBtn.addEventListener("click", function () {
-        editItem(item.id);
-      });
+      editBtn.addEventListener("click", function () { editItem(item.id); });
 
       var delBtn = document.createElement("button");
       delBtn.type = "button";
@@ -1693,9 +3006,7 @@
       delBtn.textContent = "×";
       delBtn.title = "Remove";
       delBtn.setAttribute("aria-label", "Remove " + item.code);
-      delBtn.addEventListener("click", function () {
-        removeItemById(item.id);
-      });
+      delBtn.addEventListener("click", function () { removeItemById(item.id); });
 
       actions.appendChild(editBtn);
       actions.appendChild(delBtn);
@@ -1709,17 +3020,7 @@
     listEl.innerHTML = "";
     listEl.appendChild(fragment);
 
-    if (highlightId) {
-      listEl.scrollTop = 0;
-    }
-  }
-
-  function escapeHtml(str) {
-    return str
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+    if (highlightId) listEl.scrollTop = 0;
   }
 
   /* =========================================================
@@ -1734,9 +3035,7 @@
   }
 
   function passesFilters(code) {
-    if (prefs.minLen > 0 && code.length < prefs.minLen) {
-      return false;
-    }
+    if (prefs.minLen > 0 && code.length < prefs.minLen) return false;
     if (prefs.prefix && code.toLowerCase().indexOf(prefs.prefix.toLowerCase()) !== 0) {
       return false;
     }
@@ -1750,24 +3049,25 @@
     var code = cleanCode(rawText);
     if (!code) return false;
 
+    var resolvedFormat = formatName || (source === "manual" ? "MANUAL" : "SCAN");
+
     if (!passesFilters(code)) {
       if (!isLive) {
+        feedbackError();
         setStatus("Skipped \"" + code + "\" (does not match your filter rules).", true);
       }
       return false;
     }
 
     var now = Date.now();
-    var pauseMs = prefs.delayMs || 500;
-    var sameGapMs = Math.max(1100, pauseMs * 2);
+    var pauseMs = prefs.delayMs || 300;
+    var sameGapMs = Math.max(900, pauseMs * 2.5);
 
     if (isLive) {
-      // Ignore the exact same code continuously held in front of the lens
       if (code === lastCode && now - lastCodeAt < sameGapMs) {
         lastCodeAt = now;
         return false;
       }
-
       if (now < cooldownUntil) {
         if (code === lastCode) lastCodeAt = now;
         return false;
@@ -1778,13 +3078,12 @@
     lastCodeAt = now;
     cooldownUntil = now + pauseMs;
 
-    var existingIndex = items.findIndex(function (it) {
-      return it.code === code;
-    });
+    var existingIndex = items.findIndex(function (it) { return it.code === code; });
 
     if (existingIndex !== -1 && prefs.dupMode === "unique") {
       if (isLive) flashCamera("duplicate");
       feedbackDuplicate();
+      if (isLive || source === "photo") showDetectedHint(resolvedFormat, true);
       showToast("Duplicate: " + code, true, false);
       showTransientStatus("Duplicate ignored: " + code);
       return false;
@@ -1794,8 +3093,6 @@
       var target = items[existingIndex];
       target.qty += 1;
       target.scannedAt = new Date().toISOString();
-
-      // Move updated item to newest position
       items.splice(existingIndex, 1);
       items.push(target);
 
@@ -1805,6 +3102,7 @@
 
       if (isLive) flashCamera("good");
       feedbackGood();
+      if (isLive || source === "photo") showDetectedHint(resolvedFormat, false);
       showToast("Qty ×" + target.qty + ": " + code, false, true);
       showTransientStatus("Counted ×" + target.qty + ": " + code);
       return true;
@@ -1813,7 +3111,7 @@
     var newItem = {
       id: makeId(),
       code: code,
-      format: formatName || (source === "manual" ? "MANUAL" : "SCAN"),
+      format: resolvedFormat,
       qty: 1,
       scannedAt: new Date().toISOString()
     };
@@ -1827,13 +3125,14 @@
 
     if (isLive) flashCamera("good");
     feedbackGood();
+    if (isLive || source === "photo") showDetectedHint(resolvedFormat, false);
     showToast("Added: " + code, false, true);
     showTransientStatus("Added: " + code);
     return true;
   }
 
   /* =========================================================
-     Camera Track Capabilities (Torch, Zoom, Continuous Focus)
+     Camera Track Capabilities
      ========================================================= */
 
   function getActiveVideoTrack() {
@@ -1853,23 +3152,16 @@
     }
 
     var caps = {};
-    try {
-      caps = track.getCapabilities() || {};
-    } catch (e) {}
+    try { caps = track.getCapabilities() || {}; } catch (e) {}
 
-    // Enable continuous autofocus where supported
     if (Array.isArray(caps.focusMode) && caps.focusMode.indexOf("continuous") !== -1) {
-      try {
-        await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
-      } catch (e) {}
+      try { await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (e) {}
     }
 
-    // Torch support
     torchBtn.hidden = !caps.torch;
     torchOn = false;
     torchBtn.classList.remove("active");
 
-    // Zoom support
     if (caps.zoom && typeof caps.zoom.max === "number" && caps.zoom.max > caps.zoom.min) {
       var minZ = caps.zoom.min || 1;
       var maxZ = Math.min(caps.zoom.max, 5);
@@ -1897,28 +3189,27 @@
     if (!track) return;
     var z = Number(value);
     zoomValueEl.textContent = z.toFixed(1) + "×";
-    try {
-      await track.applyConstraints({ advanced: [{ zoom: z }] });
-    } catch (e) {}
+    try { await track.applyConstraints({ advanced: [{ zoom: z }] }); } catch (e) {}
   }
 
   async function toggleTorch() {
     if (!running) return;
     var track = getActiveVideoTrack();
     if (!track) return;
-
     var nextState = !torchOn;
     try {
       await track.applyConstraints({ advanced: [{ torch: nextState }] });
       torchOn = nextState;
       torchBtn.classList.toggle("active", torchOn);
+      torchBtn.setAttribute("aria-pressed", torchOn ? "true" : "false");
     } catch (e) {
+      feedbackError();
       setStatus("Torch is not supported on this lens.", true);
     }
   }
 
   /* =========================================================
-     Camera Discovery, Start, Stop, Switch & Pause
+     Camera Start, Stop, Switch & Pause (Full-Frame Scan)
      ========================================================= */
 
   async function refreshCameraList() {
@@ -1926,24 +3217,18 @@
     try {
       var devices = await Html5Qrcode.getCameras();
       if (!Array.isArray(devices) || !devices.length) return;
-
       availableCameras = devices;
 
-      // Identify currently active deviceId from running track
       var track = getActiveVideoTrack();
       var settings = track && track.getSettings ? track.getSettings() : {};
-      if (settings.deviceId) {
-        activeCameraId = settings.deviceId;
-      }
+      if (settings.deviceId) activeCameraId = settings.deviceId;
 
       cameraSelect.innerHTML = "";
       devices.forEach(function (cam, idx) {
         var opt = document.createElement("option");
         opt.value = cam.id;
         opt.textContent = cam.label || ("Camera " + (idx + 1));
-        if (cam.id === activeCameraId) {
-          opt.selected = true;
-        }
+        if (cam.id === activeCameraId) opt.selected = true;
         cameraSelect.appendChild(opt);
       });
 
@@ -1971,7 +3256,8 @@
 
   async function startCamera(preferredCameraId) {
     if (typeof Html5Qrcode === "undefined") {
-      setStatus("Scanner library failed to load. Check your internet connection.", true);
+      feedbackError();
+      setStatus("Camera library failed to load. Check your internet connection.", true);
       return;
     }
 
@@ -1979,14 +3265,11 @@
     setStatus("Starting camera…", false);
 
     var targetCam = preferredCameraId || activeCameraId || null;
-    var scanConfig = {
-      fps: 15,
-      qrbox: getScanBox,
-      disableFlip: false
-    };
+    // Omitting qrbox scans the full video frame edge-to-edge without any guide box or shaded overlay
+    var scanConfig = { fps: 18, disableFlip: false };
 
     async function launchWith(cameraArg) {
-      scanner = new Html5Qrcode("reader", getEngineOptions());
+      scanner = new Html5Qrcode("reader", getEngineOptions(true));
       await scanner.start(
         cameraArg,
         scanConfig,
@@ -2001,7 +3284,6 @@
       try {
         await launchWith(targetCam || { facingMode: "environment" });
       } catch (firstErr) {
-        // Clean up failed instance and fall back to any available camera
         if (scanner) {
           try { scanner.clear(); } catch (e) {}
           scanner = null;
@@ -2020,8 +3302,7 @@
       await refreshCameraList();
       savePrefs();
       acquireWakeLock();
-
-      setStatus("Auto-scanning active — show codes to the camera.", false);
+      setStatus("Auto-scanning full frame — show codes to the camera.", false);
     } catch (error) {
       console.error(error);
       if (scanner) {
@@ -2029,6 +3310,7 @@
       }
       scanner = null;
       setRunningUI(false);
+      feedbackError();
       setStatus(getCameraErrorMessage(error), true);
     }
   }
@@ -2039,12 +3321,8 @@
     paused = false;
 
     if (current) {
-      try {
-        await current.stop();
-      } catch (e) {}
-      try {
-        current.clear();
-      } catch (e) {}
+      try { await current.stop(); } catch (e) {}
+      try { current.clear(); } catch (e) {}
     }
 
     scanner = null;
@@ -2074,11 +3352,8 @@
     busy = true;
     startBtn.disabled = true;
     try {
-      if (running) {
-        await stopCamera();
-      } else {
-        await startCamera();
-      }
+      if (running) await stopCamera();
+      else await startCamera();
     } finally {
       busy = false;
       startBtn.disabled = false;
@@ -2115,71 +3390,791 @@
   }
 
   /* =========================================================
-     Photo, Drag-and-Drop & Clipboard Image Scanning
+     WASM + Native + Multi-Pass & Full-Res Tile Photo Decoder
      ========================================================= */
 
-  async function scanImageFiles(fileList) {
-    var files = Array.from(fileList || []).filter(function (f) {
-      return f && f.type && f.type.indexOf("image/") === 0;
+  function yieldFrame() {
+    return new Promise(function (resolve) { setTimeout(resolve, 0); });
+  }
+
+  function releaseCanvas(c) {
+    if (!c) return;
+    c.width = 0;
+    c.height = 0;
+  }
+
+  function isImageFile(f) {
+    if (!f) return false;
+    if (f.type && f.type.indexOf("image/") === 0) return true;
+    return /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i.test(f.name || "");
+  }
+
+  function loadImageFromFile(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        resolve(img);
+      };
+      img.onerror = function (err) {
+        URL.revokeObjectURL(url);
+        reject(err);
+      };
+      img.src = url;
     });
+  }
 
-    if (!files.length) return;
+  function createRotatedCanvas(img, degrees, maxDim) {
+    var sw = img.naturalWidth || img.width;
+    var sh = img.naturalHeight || img.height;
+    var limit = maxDim || 2400;
+    var scale = Math.min(1, limit / Math.max(sw, sh));
+    var dw = Math.max(1, Math.round(sw * scale));
+    var dh = Math.max(1, Math.round(sh * scale));
 
-    if (typeof Html5Qrcode === "undefined") {
-      setStatus("Scanner library is not loaded.", true);
+    var rad = ((degrees || 0) * Math.PI) / 180;
+    var absCos = Math.abs(Math.cos(rad));
+    var absSin = Math.abs(Math.sin(rad));
+    var cw = Math.max(1, Math.round(dw * absCos + dh * absSin));
+    var ch = Math.max(1, Math.round(dw * absSin + dh * absCos));
+
+    var canvas = document.createElement("canvas");
+    canvas.width = cw;
+    canvas.height = ch;
+    var ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.save();
+    ctx.translate(cw / 2, ch / 2);
+    ctx.rotate(rad);
+    ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+    ctx.restore();
+
+    return canvas;
+  }
+
+  function enhanceBarcodeCanvas(ctx, w, h, mode) {
+    var imgData = ctx.getImageData(0, 0, w, h);
+    var d = imgData.data;
+    var len = w * h;
+    var gray = new Uint8Array(len);
+    var hist = new Uint32Array(256);
+
+    for (var i = 0, p = 0; i < len; i++, p += 4) {
+      var g = (d[p] * 77 + d[p + 1] * 150 + d[p + 2] * 29) >> 8;
+      gray[i] = g;
+      hist[g]++;
+    }
+
+    if (mode === "contrast") {
+      var lowCut = Math.floor(len * 0.03);
+      var highCut = Math.floor(len * 0.97);
+      var sum = 0;
+      var minG = 0;
+      var maxG = 255;
+
+      for (var b = 0; b < 256; b++) {
+        sum += hist[b];
+        if (sum >= lowCut) { minG = b; break; }
+      }
+      sum = 0;
+      for (var b2 = 255; b2 >= 0; b2--) {
+        sum += hist[b2];
+        if (sum >= (len - highCut)) { maxG = b2; break; }
+      }
+
+      var range = Math.max(12, maxG - minG);
+      for (var j = 0, q = 0; j < len; j++, q += 4) {
+        var norm = ((gray[j] - minG) * 255) / range;
+        norm = (norm - 128) * 1.45 + 128;
+        var v = norm < 0 ? 0 : (norm > 255 ? 255 : norm | 0);
+        d[q] = d[q + 1] = d[q + 2] = v;
+      }
+      ctx.putImageData(imgData, 0, 0);
       return;
     }
 
+    if (mode === "bw") {
+      var stride = w + 1;
+      var integ = new Uint32Array(stride * (h + 1));
+
+      for (var y = 0; y < h; y++) {
+        var rowSum = 0;
+        var rowOff = y * w;
+        var iCur = (y + 1) * stride;
+        var iPrev = y * stride;
+        for (var x = 0; x < w; x++) {
+          rowSum += gray[rowOff + x];
+          integ[iCur + x + 1] = integ[iPrev + x + 1] + rowSum;
+        }
+      }
+
+      var r = Math.max(10, Math.round(Math.min(w, h) * 0.025));
+
+      for (var y2 = 0; y2 < h; y2++) {
+        var y1 = y2 > r ? y2 - r : 0;
+        var y3 = y2 + r < h ? y2 + r : h - 1;
+        var y1Off = y1 * stride;
+        var y3Off = (y3 + 1) * stride;
+
+        for (var x2 = 0; x2 < w; x2++) {
+          var x1 = x2 > r ? x2 - r : 0;
+          var x3 = x2 + r < w ? x2 + r : w - 1;
+          var area = (x3 - x1 + 1) * (y3 - y1 + 1);
+          var total = integ[y3Off + x3 + 1] - integ[y1Off + x3 + 1] - integ[y3Off + x1] + integ[y1Off + x1];
+          var px = gray[y2 * w + x2];
+          var bw = (px * area) < (total * 0.91) ? 0 : 255;
+          var idx = (y2 * w + x2) * 4;
+          d[idx] = d[idx + 1] = d[idx + 2] = bw;
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+  }
+
+  function createProcessedCrop(srcEl, crop, enhanceMode, maxOutDim) {
+    var cw = srcEl.naturalWidth || srcEl.width;
+    var ch = srcEl.naturalHeight || srcEl.height;
+    var sx = crop ? Math.round(crop.x * cw) : 0;
+    var sy = crop ? Math.round(crop.y * ch) : 0;
+    var sw = crop ? Math.round(crop.w * cw) : cw;
+    var sh = crop ? Math.round(crop.h * ch) : ch;
+
+    sx = Math.max(0, Math.min(sx, cw - 1));
+    sy = Math.max(0, Math.min(sy, ch - 1));
+    sw = Math.max(1, Math.min(sw, cw - sx));
+    sh = Math.max(1, Math.min(sh, ch - sy));
+
+    var limit = maxOutDim || 2000;
+    var maxSide = Math.max(sw, sh);
+    var scale = 1;
+    if (maxSide > limit) {
+      scale = limit / maxSide;
+    } else if (maxSide < 800) {
+      scale = Math.min(2, 1000 / maxSide);
+    }
+
+    var pad = 24;
+    var dw = Math.max(1, Math.round(sw * scale));
+    var dh = Math.max(1, Math.round(sh * scale));
+
+    var out = document.createElement("canvas");
+    out.width = dw + pad * 2;
+    out.height = dh + pad * 2;
+    var ctx = out.getContext("2d", { willReadFrequently: true });
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(srcEl, sx, sy, sw, sh, pad, pad, dw, dh);
+
+    if (enhanceMode) {
+      enhanceBarcodeCanvas(ctx, out.width, out.height, enhanceMode);
+    }
+
+    return out;
+  }
+
+  function canvasToPngFile(canvas) {
+    return new Promise(function (resolve, reject) {
+      canvas.toBlob(function (blob) {
+        if (!blob) return reject(new Error("Canvas export failed"));
+        resolve(new File([blob], "scan.png", { type: "image/png" }));
+      }, "image/png");
+    });
+  }
+
+  async function detectWithWasm(input, forcedFormats) {
+    if (wasmFailed || !window.ZXingWASM || typeof window.ZXingWASM.readBarcodes !== "function") {
+      return [];
+    }
+    try {
+      var target = input;
+      if (input instanceof HTMLCanvasElement) {
+        var ctx = input.getContext("2d", { willReadFrequently: true });
+        target = ctx.getImageData(0, 0, input.width, input.height);
+      }
+
+      var opts = {
+        tryHarder: true,
+        tryRotate: true,
+        tryInvert: true,
+        tryDownscale: true,
+        maxNumberOfSymbols: 20
+      };
+      if (forcedFormats && forcedFormats.length) {
+        opts.formats = forcedFormats;
+      }
+
+      var results = await window.ZXingWASM.readBarcodes(target, opts);
+      if (!Array.isArray(results)) return [];
+      wasmReady = true;
+
+      return results
+        .filter(function (r) { return r && r.text && r.isValid !== false; })
+        .map(function (r) {
+          return {
+            code: cleanCode(r.text),
+            format: prettyFormatName(r.format)
+          };
+        })
+        .filter(function (r) { return Boolean(r.code); });
+    } catch (e) {
+      console.warn("WASM decode pass error:", e);
+      return [];
+    }
+  }
+
+  async function detectWithNative(canvas, detector) {
+    if (!detector) return [];
+    try {
+      var list = await detector.detect(canvas);
+      if (!Array.isArray(list)) return [];
+      return list
+        .map(function (r) {
+          return {
+            code: cleanCode(r.rawValue),
+            format: prettyFormatName(r.format)
+          };
+        })
+        .filter(function (r) { return Boolean(r.code); });
+    } catch (e) {
+      return [];
+    }
+  }
+
+  async function detectWithHtml5(canvas, photoScanner) {
+    if (!photoScanner) return [];
+    try {
+      var file = await canvasToPngFile(canvas);
+      if (typeof photoScanner.scanFileV2 === "function") {
+        var res = await photoScanner.scanFileV2(file, false);
+        var code = cleanCode(res.decodedText);
+        if (code) return [{ code: code, format: extractFormatName(res) }];
+      } else {
+        var text = await photoScanner.scanFile(file, false);
+        var c = cleanCode(text);
+        if (c) return [{ code: c, format: "PHOTO" }];
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  async function scanImageSmart(rawFile, img, customCrop, forcedRotation) {
+    var allDetected = new Map();
+    var matchedMap = new Map();
+
+    function collect(results) {
+      var addedMatched = 0;
+      results.forEach(function (r) {
+        if (!r.code) return;
+        if (!allDetected.has(r.code)) {
+          allDetected.set(r.code, r);
+        }
+        if (matchesSelectedFormat(r.format) && passesFilters(r.code)) {
+          if (!matchedMap.has(r.code)) {
+            matchedMap.set(r.code, r);
+            addedMatched++;
+          }
+        }
+      });
+      return addedMatched;
+    }
+
+    var hasWasm = !wasmFailed && Boolean(window.ZXingWASM && typeof window.ZXingWASM.readBarcodes === "function");
+    var wasmTargetedFormats = getSelectedWasmFormats();
+    var nativeDetector = await createNativeDetector();
+
+    // STAGE 1: ZXing-C++ WASM directly on the raw file (skip oversized >12MB raw blobs on mobile; Stage 2 handles them safely)
+    if (hasWasm && rawFile && rawFile.size <= 12 * 1024 * 1024 && !customCrop && typeof forcedRotation !== "number") {
+      collect(await detectWithWasm(rawFile));
+      await yieldFrame();
+    }
+
+    // Build crisp 2400px base canvas for cropped, enhanced, or fallback passes
+    var baseAngle = typeof forcedRotation === "number" ? forcedRotation : 0;
+    var baseCanvas = createRotatedCanvas(img, baseAngle, 2400);
+    var workCanvas = customCrop
+      ? createProcessedCrop(baseCanvas, customCrop, null, 2000)
+      : baseCanvas;
+
+    try {
+      // STAGE 2: ZXing-C++ WASM on full/cropped + contrast + adaptive B&W
+      if (hasWasm) {
+        if (customCrop || typeof forcedRotation === "number" || matchedMap.size === 0) {
+          collect(await detectWithWasm(workCanvas));
+          await yieldFrame();
+        }
+
+        // Contrast-boosted pass (rescues faint Code 128 serials next to dark EANs)
+        if (matchedMap.size === 0 || formatSelect.value === "auto") {
+          var contrastCanvas = createProcessedCrop(baseCanvas, customCrop, "contrast", 2000);
+          try {
+            collect(await detectWithWasm(contrastCanvas));
+            if (matchedMap.size === 0 && wasmTargetedFormats) {
+              collect(await detectWithWasm(contrastCanvas, wasmTargetedFormats));
+            }
+          } finally {
+            releaseCanvas(contrastCanvas);
+          }
+          await yieldFrame();
+        }
+
+        // Adaptive B&W pass
+        if (matchedMap.size === 0) {
+          var bwCanvas = createProcessedCrop(baseCanvas, customCrop, "bw", 2000);
+          try {
+            collect(await detectWithWasm(bwCanvas));
+            if (matchedMap.size === 0 && wasmTargetedFormats) {
+              collect(await detectWithWasm(bwCanvas, wasmTargetedFormats));
+            }
+          } finally {
+            releaseCanvas(bwCanvas);
+          }
+          await yieldFrame();
+        }
+
+        // Full-resolution multi-region tile pass (catches small barcodes on wide phone photos)
+        if (matchedMap.size === 0 && !customCrop && typeof forcedRotation !== "number") {
+          var tiles = [
+            { x: 0.15, y: 0.15, w: 0.70, h: 0.70 },
+            { x: 0.00, y: 0.00, w: 1.00, h: 0.56 },
+            { x: 0.00, y: 0.44, w: 1.00, h: 0.56 },
+            { x: 0.00, y: 0.00, w: 0.56, h: 1.00 },
+            { x: 0.44, y: 0.00, w: 0.56, h: 1.00 }
+          ];
+          for (var tIdx = 0; tIdx < tiles.length; tIdx++) {
+            var tileCanvas = createProcessedCrop(img, tiles[tIdx], null, 1800);
+            try {
+              collect(await detectWithWasm(tileCanvas));
+              if (matchedMap.size === 0 && nativeDetector) {
+                collect(await detectWithNative(tileCanvas, nativeDetector));
+              }
+              if (matchedMap.size === 0) {
+                var tileCtx = tileCanvas.getContext("2d", { willReadFrequently: true });
+                enhanceBarcodeCanvas(tileCtx, tileCanvas.width, tileCanvas.height, "contrast");
+                collect(await detectWithWasm(tileCanvas));
+              }
+            } finally {
+              releaseCanvas(tileCanvas);
+            }
+            if (matchedMap.size > 0) break;
+            await yieldFrame();
+          }
+        }
+
+        // Gentle deskew angles (fixes slightly tilted handheld photos)
+        if (matchedMap.size === 0 && !customCrop) {
+          var deskewAngles = [-4, 4, -8, 8];
+          for (var dIdx = 0; dIdx < deskewAngles.length; dIdx++) {
+            var tilted = createRotatedCanvas(img, baseAngle + deskewAngles[dIdx], 1800);
+            try {
+              collect(await detectWithWasm(tilted));
+            } finally {
+              releaseCanvas(tilted);
+            }
+            if (matchedMap.size > 0) break;
+            await yieldFrame();
+          }
+        }
+      }
+
+      // STAGE 3: Native BarcodeDetector (Chrome/Edge/Android/Safari)
+      if (nativeDetector && (matchedMap.size === 0 || !hasWasm)) {
+        collect(await detectWithNative(workCanvas, nativeDetector));
+
+        if (matchedMap.size === 0) {
+          var natContrast = createProcessedCrop(baseCanvas, customCrop, "contrast", 1800);
+          try {
+            collect(await detectWithNative(natContrast, nativeDetector));
+          } finally {
+            releaseCanvas(natContrast);
+          }
+        }
+
+        if (matchedMap.size === 0 && !customCrop) {
+          var natAngles = [90, 180, 270];
+          for (var na = 0; na < natAngles.length; na++) {
+            var rotCanvas = createRotatedCanvas(img, baseAngle + natAngles[na], 1800);
+            try {
+              collect(await detectWithNative(rotCanvas, nativeDetector));
+              if (matchedMap.size === 0) {
+                var rotCtx = rotCanvas.getContext("2d", { willReadFrequently: true });
+                enhanceBarcodeCanvas(rotCtx, rotCanvas.width, rotCanvas.height, "contrast");
+                collect(await detectWithNative(rotCanvas, nativeDetector));
+              }
+            } finally {
+              releaseCanvas(rotCanvas);
+            }
+            if (matchedMap.size > 0) break;
+            await yieldFrame();
+          }
+        }
+      }
+
+      // STAGE 4: Legacy html5-qrcode fallback (only if WASM + Native found no match)
+      if (matchedMap.size === 0 && typeof Html5Qrcode !== "undefined") {
+        var html5Scanner = new Html5Qrcode("file-reader", getEngineOptions(false));
+        try {
+          var fallbackAngles = typeof forcedRotation === "number" ? [forcedRotation] : [0, 90, 270];
+          for (var fa = 0; fa < fallbackAngles.length; fa++) {
+            var fc = createRotatedCanvas(img, fallbackAngles[fa], 1500);
+            try {
+              var fTarget = createProcessedCrop(fc, customCrop, "contrast", 1500);
+              try {
+                collect(await detectWithHtml5(fTarget, html5Scanner));
+              } finally {
+                releaseCanvas(fTarget);
+              }
+              if (matchedMap.size > 0) break;
+
+              var fBw = createProcessedCrop(fc, customCrop, "bw", 1500);
+              try {
+                collect(await detectWithHtml5(fBw, html5Scanner));
+              } finally {
+                releaseCanvas(fBw);
+              }
+            } finally {
+              releaseCanvas(fc);
+            }
+            if (matchedMap.size > 0) break;
+            await yieldFrame();
+          }
+        } finally {
+          try { html5Scanner.clear(); } catch (e) {}
+        }
+      }
+    } finally {
+      if (workCanvas !== baseCanvas) releaseCanvas(workCanvas);
+      releaseCanvas(baseCanvas);
+    }
+
+    var filteredFormats = [];
+    allDetected.forEach(function (val, code) {
+      if (!matchedMap.has(code) && val.format && filteredFormats.indexOf(val.format) === -1) {
+        filteredFormats.push(val.format);
+      }
+    });
+
+    return {
+      matched: Array.from(matchedMap.values()),
+      filteredOutCount: Math.max(0, allDetected.size - matchedMap.size),
+      filteredFormats: filteredFormats
+    };
+  }
+
+  /* =========================================================
+     Multi-Barcode Photo Picker & Auto-Add Routing
+     ========================================================= */
+
+  function hidePhotoPicker() {
+    pendingCandidates = [];
+    photoPickerEl.hidden = true;
+    pickerListEl.innerHTML = "";
+  }
+
+  function showPhotoPicker(candidates) {
+    pendingCandidates = candidates.slice();
+    pickerTitleEl.textContent = "Found " + candidates.length + " barcodes — pick what to add";
+    pickerListEl.innerHTML = "";
+
+    candidates.forEach(function (cand) {
+      var row = document.createElement("div");
+      row.className = "picker-row";
+
+      var wrap = document.createElement("div");
+      wrap.className = "picker-code-wrap";
+
+      var codeEl = document.createElement("div");
+      codeEl.className = "picker-code";
+      codeEl.textContent = cand.code;
+
+      var fmtEl = document.createElement("span");
+      fmtEl.className = "picker-fmt";
+      fmtEl.textContent = cand.format || "SCAN";
+
+      wrap.appendChild(codeEl);
+      wrap.appendChild(fmtEl);
+
+      var addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "picker-btn";
+      addBtn.textContent = "+ Add";
+      addBtn.setAttribute("aria-label", "Add barcode " + cand.code);
+      addBtn.addEventListener("click", function () {
+        handleScan(cand.code, "photo", cand.format);
+        addBtn.textContent = "✓ Added";
+        addBtn.disabled = true;
+      });
+
+      row.appendChild(wrap);
+      row.appendChild(addBtn);
+      pickerListEl.appendChild(row);
+    });
+
+    photoPickerEl.hidden = false;
+  }
+
+  function processSinglePhotoResults(out, isCrop) {
+    var results = out.matched;
+    var isAuto = formatSelect.value === "auto";
+    rescanAutoBtn.hidden = true;
+
+    if (results.length > 0) {
+      if (!isAuto || results.length === 1) {
+        // Specific type selected -> silently add first matching code, no picker.
+        // Auto with single barcode -> auto-add it directly.
+        handleScan(results[0].code, "photo", results[0].format);
+        openCropBtn.hidden = false;
+      } else {
+        // Auto selected AND more than one barcode detected -> show picker
+        feedbackGood();
+        showPhotoPicker(results);
+        showDetectedHint(results.length + " BARCODES", false);
+        setStatus(
+          "Found " + results.length + " barcodes in " + (isCrop ? "selection" : "photo") +
+          ". Tap + Add on the one you need.",
+          false
+        );
+        openCropBtn.hidden = false;
+      }
+    } else if (out.filteredOutCount > 0) {
+      feedbackError();
+      var fmtInfo = out.filteredFormats && out.filteredFormats.length
+        ? " (" + out.filteredFormats.join(", ") + ")"
+        : "";
+      setStatus(
+        "Detected " + out.filteredOutCount + " barcode(s)" + fmtInfo + (isCrop ? " in crop" : "") +
+        ", but filtered out by your Barcode Type / Filter rules.",
+        true
+      );
+      if (lastPhotoFiles.length && (!isAuto || prefs.minLen > 0 || prefs.prefix)) {
+        rescanAutoBtn.hidden = false;
+      }
+      openCropBtn.hidden = false;
+    } else {
+      feedbackError();
+      setStatus(
+        isCrop
+          ? "No barcode found in that crop. Leave a little white border around the bars and try again."
+          : "Could not auto-detect a barcode. Tap Crop & Rotate to box it directly.",
+        true
+      );
+      openCropBtn.hidden = false;
+    }
+  }
+
+  /* =========================================================
+     Photo Upload, Drag-and-Drop & Clipboard Paste
+     ========================================================= */
+
+  async function scanImageFiles(fileList) {
+    var files = Array.from(fileList || []).filter(isImageFile);
+    if (!files.length) return;
+
     ensureAudio();
+    hidePhotoPicker();
+    openCropBtn.hidden = true;
+    rescanAutoBtn.hidden = true;
+    lastPhotoFiles = files.slice();
+
+    photoBtn.disabled = true;
     setStatus(
       files.length === 1
-        ? "Reading barcode from photo…"
+        ? "Scanning photo…"
         : "Scanning " + files.length + " photos…",
       false
     );
 
     var addedCount = 0;
-    var failedCount = 0;
+    var dupCount = 0;
+    var filteredPhotos = 0;
+    var unreadableCount = 0;
+    var allFilteredFormats = [];
 
-    for (var i = 0; i < files.length; i++) {
-      var photoScanner = null;
-      try {
-        photoScanner = new Html5Qrcode("file-reader", getEngineOptions());
-        var text = "";
-        var fmt = "PHOTO";
+    try {
+      if (files.length === 1) {
+        var img = await loadImageFromFile(files[0]);
+        lastPhotoImg = img;
+        var out = await scanImageSmart(files[0], img, null, null);
+        processSinglePhotoResults(out, false);
+      } else {
+        var isAutoBatch = formatSelect.value === "auto";
 
-        if (typeof photoScanner.scanFileV2 === "function") {
-          var res = await photoScanner.scanFileV2(files[i], false);
-          text = res.decodedText;
-          fmt = extractFormatName(res);
-        } else {
-          text = await photoScanner.scanFile(files[i], false);
+        for (var i = 0; i < files.length; i++) {
+          setStatus("Scanning photo " + (i + 1) + " of " + files.length + "…", false);
+          try {
+            var batchImg = await loadImageFromFile(files[i]);
+            lastPhotoImg = batchImg;
+            var batchOut = await scanImageSmart(files[i], batchImg, null, null);
+
+            if (!batchOut.matched.length) {
+              if (batchOut.filteredOutCount > 0) {
+                filteredPhotos++;
+                (batchOut.filteredFormats || []).forEach(function (fmt) {
+                  if (allFilteredFormats.indexOf(fmt) === -1) allFilteredFormats.push(fmt);
+                });
+              } else {
+                unreadableCount++;
+              }
+            } else {
+              var toAdd = isAutoBatch ? batchOut.matched : [batchOut.matched[0]];
+              toAdd.forEach(function (r) {
+                var existedBefore = prefs.dupMode === "unique" &&
+                  items.some(function (it) { return it.code === r.code; });
+                if (handleScan(r.code, "photo", r.format)) {
+                  addedCount++;
+                } else if (existedBefore) {
+                  dupCount++;
+                }
+              });
+            }
+          } catch (err) {
+            console.warn("Batch photo error:", err);
+            unreadableCount++;
+          }
         }
 
-        if (handleScan(text, "photo", fmt)) {
-          addedCount++;
+        var parts = [addedCount + " added"];
+        if (dupCount) parts.push(dupCount + " duplicate" + (dupCount === 1 ? "" : "s") + " skipped");
+        if (filteredPhotos) {
+          var fmtSuffix = allFilteredFormats.length ? " (" + allFilteredFormats.join(", ") + ")" : "";
+          parts.push(filteredPhotos + " filtered out" + fmtSuffix);
         }
-      } catch (err) {
-        failedCount++;
-      } finally {
-        if (photoScanner) {
-          try { photoScanner.clear(); } catch (e) {}
+        if (unreadableCount) parts.push(unreadableCount + " unreadable");
+
+        var isBatchError = addedCount === 0 && (filteredPhotos > 0 || unreadableCount > 0);
+        if (isBatchError) feedbackError();
+
+        var hintMsg = filteredPhotos > 0
+          ? " — tap Switch to Auto & Rescan below."
+          : ".";
+        setStatus("Photo batch done: " + parts.join(", ") + hintMsg, isBatchError);
+
+        if (filteredPhotos > 0) {
+          rescanAutoBtn.hidden = false;
         }
+        if (lastPhotoImg) openCropBtn.hidden = false;
       }
-    }
-
-    fileInput.value = "";
-
-    if (files.length > 1) {
-      setStatus(
-        "Photo batch done: " + addedCount + " added" +
-        (failedCount ? ", " + failedCount + " unreadable." : "."),
-        addedCount === 0 && failedCount > 0
-      );
-    } else if (failedCount > 0) {
-      setStatus("No matching barcode found in that photo. Try Auto format or a closer crop.", true);
+    } catch (err) {
+      feedbackError();
+      setStatus("Could not open that image file.", true);
+    } finally {
+      photoBtn.disabled = false;
+      fileInput.value = "";
     }
   }
+
+  /* =========================================================
+     Interactive Crop & Rotate Modal
+     ========================================================= */
+
+  function renderCropPreview() {
+    if (!lastPhotoImg) return;
+    var preview = createRotatedCanvas(lastPhotoImg, cropRotation, 900);
+    cropCanvas.width = preview.width;
+    cropCanvas.height = preview.height;
+    var ctx = cropCanvas.getContext("2d");
+    ctx.drawImage(preview, 0, 0);
+    releaseCanvas(preview);
+    resetCropSelection();
+  }
+
+  function resetCropSelection() {
+    cropSelection = null;
+    cropBoxEl.hidden = true;
+  }
+
+  function updateCropBoxUI() {
+    if (!cropSelection) {
+      cropBoxEl.hidden = true;
+      return;
+    }
+    cropBoxEl.hidden = false;
+    cropBoxEl.style.left = (cropSelection.x * 100) + "%";
+    cropBoxEl.style.top = (cropSelection.y * 100) + "%";
+    cropBoxEl.style.width = (cropSelection.w * 100) + "%";
+    cropBoxEl.style.height = (cropSelection.h * 100) + "%";
+  }
+
+  function openCropModal() {
+    if (!lastPhotoImg) return;
+    cropRotation = 0;
+    cropModal.hidden = false;
+    document.body.classList.add("modal-open");
+    renderCropPreview();
+  }
+
+  function closeCropModal() {
+    cropModal.hidden = true;
+    cropDragging = false;
+    if (guideModal.hidden) {
+      document.body.classList.remove("modal-open");
+    }
+  }
+
+  function clamp01(v) {
+    return Math.max(0, Math.min(1, v));
+  }
+
+  cropStage.addEventListener("pointerdown", function (e) {
+    var rect = cropCanvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    cropDragging = true;
+    cropStart = {
+      x: clamp01((e.clientX - rect.left) / rect.width),
+      y: clamp01((e.clientY - rect.top) / rect.height)
+    };
+    cropSelection = { x: cropStart.x, y: cropStart.y, w: 0, h: 0 };
+    updateCropBoxUI();
+    try { cropStage.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+
+  cropStage.addEventListener("pointermove", function (e) {
+    if (!cropDragging || !cropStart) return;
+    var rect = cropCanvas.getBoundingClientRect();
+    var curX = clamp01((e.clientX - rect.left) / rect.width);
+    var curY = clamp01((e.clientY - rect.top) / rect.height);
+    cropSelection = {
+      x: Math.min(cropStart.x, curX),
+      y: Math.min(cropStart.y, curY),
+      w: Math.abs(curX - cropStart.x),
+      h: Math.abs(curY - cropStart.y)
+    };
+    updateCropBoxUI();
+  });
+
+  cropStage.addEventListener("pointerup", function () {
+    if (!cropDragging) return;
+    cropDragging = false;
+    if (!cropSelection || cropSelection.w < 0.03 || cropSelection.h < 0.03) {
+      resetCropSelection();
+    }
+  });
+
+  cropRotateBtn.addEventListener("click", function () {
+    cropRotation = (cropRotation + 90) % 360;
+    renderCropPreview();
+  });
+
+  cropResetBtn.addEventListener("click", resetCropSelection);
+  cropCloseBtn.addEventListener("click", closeCropModal);
+
+  cropScanBtn.addEventListener("click", async function () {
+    if (!lastPhotoImg) return;
+    cropScanBtn.disabled = true;
+    cropScanBtn.textContent = "Scanning…";
+
+    try {
+      var out = await scanImageSmart(null, lastPhotoImg, cropSelection, cropRotation);
+      closeCropModal();
+      processSinglePhotoResults(out, true);
+    } finally {
+      cropScanBtn.disabled = false;
+      cropScanBtn.textContent = "Scan Selection";
+    }
+  });
 
   /* =========================================================
      List Actions (Edit, Delete, Undo, Clear + Restore)
@@ -2206,6 +4201,7 @@
 
     var cleaned = cleanCode(updated);
     if (!cleaned) {
+      feedbackError();
       setStatus("Code cannot be empty.", true);
       return;
     }
@@ -2338,6 +4334,9 @@
   function copyText(text, successMsg, buttonEl) {
     function onDone() {
       setStatus(successMsg, false);
+      if (prefs.vibrate && navigator.vibrate) {
+        try { navigator.vibrate(25); } catch (e) {}
+      }
       if (buttonEl) {
         var orig = buttonEl.textContent;
         buttonEl.textContent = "✅ Copied";
@@ -2357,9 +4356,9 @@
       var ok = false;
       try { ok = document.execCommand("copy"); } catch (e) {}
       document.body.removeChild(ta);
-      if (ok) {
-        onDone();
-      } else {
+      if (ok) onDone();
+      else {
+        feedbackError();
         setStatus("Clipboard copy blocked. Use CSV export instead.", true);
       }
     }
@@ -2379,7 +4378,8 @@
 
   function copyAll() {
     if (!items.length) {
-      setStatus("No items to copy.", false);
+      feedbackError();
+      setStatus("No items to copy.", true);
       return;
     }
     copyText(
@@ -2391,7 +4391,8 @@
 
   function exportCsv() {
     if (!items.length) {
-      setStatus("No items to export.", false);
+      feedbackError();
+      setStatus("No items to export.", true);
       return;
     }
 
@@ -2400,7 +4401,6 @@
     }
 
     function formatCodeForCsv(code) {
-      // Optional Excel-safe mode preserves leading zeros and long numeric serials/IMEIs
       if (prefs.excelSafe && (/^0\d+$/.test(code) || /^\d{11,}$/.test(code))) {
         return escapeCsv('="' + code.replace(/"/g, '""') + '"');
       }
@@ -2410,9 +4410,7 @@
     var rows = ["No,Code,Qty,Format,Scanned At"];
 
     items.forEach(function (it, idx) {
-      var stamp = it.scannedAt
-        ? new Date(it.scannedAt).toLocaleString()
-        : "";
+      var stamp = it.scannedAt ? new Date(it.scannedAt).toLocaleString() : "";
       rows.push([
         idx + 1,
         formatCodeForCsv(it.code),
@@ -2432,7 +4430,8 @@
 
   async function shareOrDownloadTxt() {
     if (!items.length) {
-      setStatus("No items to share.", false);
+      feedbackError();
+      setStatus("No items to share.", true);
       return;
     }
 
@@ -2486,45 +4485,62 @@
   pauseBtn.addEventListener("click", togglePause);
   torchBtn.addEventListener("click", toggleTorch);
   switchCamBtn.addEventListener("click", switchNextCamera);
+  openCropBtn.addEventListener("click", openCropModal);
 
-  zoomSlider.addEventListener("input", function () {
-    applyZoom(zoomSlider.value);
+  rescanAutoBtn.addEventListener("click", function () {
+    formatSelect.value = "auto";
+    minLenInput.value = "0";
+    prefixInput.value = "";
+    savePrefs();
+    rescanAutoBtn.hidden = true;
+    if (lastPhotoFiles.length) {
+      scanImageFiles(lastPhotoFiles);
+    }
   });
 
-  photoBtn.addEventListener("click", function () {
-    fileInput.click();
+  openGuideBtn.addEventListener("click", openGuideModal);
+  guideCloseBtn.addEventListener("click", closeGuideModal);
+  guideSearchInput.addEventListener("input", function () {
+    renderGuideCards(guideSearchInput.value);
   });
 
-  fileInput.addEventListener("change", function (event) {
-    scanImageFiles(event.target.files);
+  pickerAddAllBtn.addEventListener("click", function () {
+    var added = 0;
+    pendingCandidates.forEach(function (c) {
+      if (handleScan(c.code, "photo", c.format)) added++;
+    });
+    hidePhotoPicker();
+    if (added > 0) {
+      setStatus("Added " + added + (added === 1 ? " barcode." : " barcodes."), false);
+    }
   });
+
+  pickerCloseBtn.addEventListener("click", hidePhotoPicker);
+
+  zoomSlider.addEventListener("input", function () { applyZoom(zoomSlider.value); });
+
+  photoBtn.addEventListener("click", function () { fileInput.click(); });
+  fileInput.addEventListener("change", function (event) { scanImageFiles(event.target.files); });
 
   manualForm.addEventListener("submit", function (event) {
     event.preventDefault();
     var value = manualInput.value;
     if (!value.trim()) return;
     ensureAudio();
-    if (handleScan(value, "manual", "MANUAL")) {
-      manualInput.value = "";
-    }
+    if (handleScan(value, "manual", "MANUAL")) manualInput.value = "";
     manualInput.focus();
   });
 
   formatSelect.addEventListener("change", function () {
     savePrefs();
-    if (running) {
-      restartCameraIfRunning();
-    } else {
-      setStatus("Scanner type updated.", false);
-    }
+    if (running) restartCameraIfRunning();
+    else setStatus("Scanner type updated.", false);
   });
 
   cameraSelect.addEventListener("change", function () {
     activeCameraId = cameraSelect.value;
     savePrefs();
-    if (running) {
-      restartCameraIfRunning(activeCameraId);
-    }
+    if (running) restartCameraIfRunning(activeCameraId);
   });
 
   [dupModeSelect, delaySelect, soundCheck, vibrateCheck, excelSafeCheck].forEach(function (el) {
@@ -2548,7 +4564,7 @@
   csvBtn.addEventListener("click", exportCsv);
   shareBtn.addEventListener("click", shareOrDownloadTxt);
 
-  // Drag & Drop image scanning anywhere on the page
+  // Drag & Drop image scanning
   var dragDepth = 0;
   document.addEventListener("dragenter", function (e) {
     if (e.dataTransfer && Array.from(e.dataTransfer.types).indexOf("Files") !== -1) {
@@ -2557,9 +4573,7 @@
     }
   });
 
-  document.addEventListener("dragover", function (e) {
-    e.preventDefault();
-  });
+  document.addEventListener("dragover", function (e) { e.preventDefault(); });
 
   document.addEventListener("dragleave", function () {
     dragDepth = Math.max(0, dragDepth - 1);
@@ -2575,7 +4589,7 @@
     }
   });
 
-  // Paste image from clipboard (Ctrl+V) to scan
+  // Paste image from clipboard (Ctrl+V)
   document.addEventListener("paste", function (e) {
     if (!e.clipboardData || !e.clipboardData.items) return;
     var imageFiles = [];
@@ -2594,13 +4608,24 @@
 
   // Desktop keyboard shortcuts
   document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      if (!guideModal.hidden) {
+        closeGuideModal();
+        return;
+      }
+      if (!cropModal.hidden) {
+        closeCropModal();
+        return;
+      }
+    }
+
     var tag = (document.activeElement && document.activeElement.tagName) || "";
     var isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
-    if (e.code === "Space" && !isTyping && running) {
+    if (e.code === "Space" && !isTyping && running && guideModal.hidden && cropModal.hidden) {
       e.preventDefault();
       togglePause();
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !isTyping) {
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !isTyping && guideModal.hidden && cropModal.hidden) {
       e.preventDefault();
       undoLastAction();
     }
@@ -2625,8 +4650,11 @@
      ========================================================= */
 
   applyPrefsToUI();
+  setOptionsExpanded(!(window.matchMedia && window.matchMedia("(max-width: 640px)").matches));
+  initWasmEngine();
   if (!navigator.share) {
     shareBtn.textContent = "⬇️ TXT";
+    shareBtn.setAttribute("aria-label", "Download scanned codes as TXT");
   }
   renderList(null);
   setRunningUI(false);
